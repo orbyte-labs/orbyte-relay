@@ -1,0 +1,943 @@
+import { useState, useEffect, useRef } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { createRoot } from "react-dom/client";
+import { invoke, Channel, isTauri } from "@tauri-apps/api/core";
+import {
+  FolderOpen,
+  Minus,
+  X,
+  Pin,
+  ArrowUp,
+  FolderPlus,
+  ShieldCheck,
+  FileCode2,
+  GitBranch,
+  PanelRight,
+  Square,
+  Search,
+  Plus,
+  ChevronDown,
+  Trash2,
+  RotateCw,
+  SquarePen,
+  Monitor,
+  GitFork,
+  ListChecks,
+  BookOpen,
+  Settings as Gear,
+  ChevronRight,
+  Terminal,
+  Layers,
+  Globe,
+  PanelLeft,
+  Sun,
+  Moon,
+  ArrowLeft,
+} from "lucide-react";
+import {
+  models,
+  Settings,
+  Review,
+  RecordView,
+  remote,
+  Dialog,
+  type Config,
+  type Approval,
+  type Entry,
+} from "./components";
+import logo from "../logo.svg";
+import "./style.css";
+type Item = { id: string; root: string; title: string; status: string };
+type Session = Item & Config & { events: Entry[] };
+type Project = {
+  name: string;
+  root: string;
+  files: string[];
+  branch?: string;
+  truncated: boolean;
+};
+const initial = {
+  provider: "Ollama",
+  model: "qwen2.5-coder:7b",
+  commands: false,
+  local: true,
+};
+const basename = (s: string) => s.split(/[\\/]/).pop();
+function App() {
+  const [items, list] = useState<Item[]>([]),
+    [s, session] = useState<Session>(),
+    [p, project] = useState<Project>(),
+    [cfg, configure] = useState<Config>(initial);
+  const [phase, progress] = useState(""),
+    [draft, type] = useState(""),
+    [stream, delta] = useState(""),
+    [approval, review] = useState<Approval>(),
+    [error, warn] = useState("");
+  const [settings, setup] = useState(false),
+    [sidebar, side] = useState(true),
+    [panel, pane] = useState(""),
+    [file, view] = useState<{ path: string; text: string }>(),
+    [search, filter] = useState(""),
+    [query, find] = useState(""),
+    [deleting, confirm] = useState(false);
+  const [plan, setPlan] = useState(false),
+    [skills, setSkills] = useState(false);
+  const templates = [
+    [
+      "Explore codebase",
+      "Read the entry points and explain how this project works. Identify dependencies and show which files to start with.",
+    ],
+    [
+      "Review changes",
+      "Review git diff for regressions and missing tests. Report findings with file names and severity. Do not edit files.",
+    ],
+    [
+      "Fix failing tests",
+      "Identify the test command, reproduce a failing test, propose a minimal fix, then rerun the test.",
+    ],
+    [
+      "Write documentation",
+      "Read the relevant source and propose a concise setup guide with working examples.",
+    ],
+  ];
+  const [menu, setMenu] = useState(""),
+    [pins, pin] = useState<string[]>(JSON.parse(localStorage.pinned ?? "[]"));
+  const [light, theme] = useState(localStorage.theme === "light");
+  const end = useRef<HTMLDivElement>(null),
+    input = useRef<HTMLTextAreaElement>(null),
+    lookup = useRef<HTMLInputElement>(null),
+    current = useRef("");
+  const busy = !!phase;
+  const fail = (e: unknown) =>
+    warn(
+      isTauri()
+        ? String(e)
+        : "Open Relay in the desktop app to access local projects.",
+    );
+  const refresh = async () => {
+    if (!isTauri()) return;
+    try {
+      list(await invoke<Item[]>("history"));
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const scan = async (id: string) => {
+    try {
+      const data = await invoke<Project>("inspect", { id });
+      if (current.current === id) project(data);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const load = async (method: string, id?: string) => {
+    if (busy) return;
+    setMenu("");
+    warn("");
+    try {
+      const item = await invoke<Session | null>(method, { id });
+      if (!item) return;
+      current.current = item.id;
+      session(item);
+      project(undefined);
+      view(undefined);
+      find("");
+      pane("");
+      if (s) {
+        type("");
+        setPlan(false);
+      }
+      if (method !== "open" || !s)
+        configure(
+          method === "open"
+            ? cfg
+            : {
+                local: item.local,
+                provider: item.provider,
+                model: item.model,
+                commands: false,
+              },
+        );
+      else configure(initial);
+      void refresh();
+      await scan(item.id);
+      input.current?.focus();
+    } catch (e) {
+      fail(e);
+    }
+  };
+  useEffect(() => {
+    void refresh();
+  }, []);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [stream, s?.events.length, phase]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (menu) setMenu("");
+        else if (skills) setSkills(false);
+        else if (approval) void answer(false);
+        else if (settings) setup(false);
+        else if (deleting) confirm(false);
+        else if (file) view(undefined);
+        else pane("");
+      }
+      if (skills || settings || approval || deleting) return;
+      if (e.ctrlKey && e.key === "n") {
+        e.preventDefault();
+        if (s) void load("new_session", s.id);
+        else void load("open");
+      }
+      if (e.ctrlKey && e.key === "b") {
+        e.preventDefault();
+        side(!sidebar);
+      }
+      if (e.ctrlKey && e.key === "j" && s) {
+        e.preventDefault();
+        pane(panel === "Terminal" ? "" : "Terminal");
+      }
+
+      if (e.ctrlKey && e.key === "k") {
+        e.preventDefault();
+        side(true);
+        setTimeout(() => lookup.current?.focus(), 20);
+      }
+      if (e.ctrlKey && e.key === "o") {
+        e.preventDefault();
+        void load("open");
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const answer = async (allow: boolean) => {
+    if (!approval) return;
+    try {
+      await invoke("decide", { id: approval.id, allow });
+      review(undefined);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const run = async (task = draft) => {
+    if (!s || busy || !task.trim()) return;
+    if (task.trim().startsWith("/run ") && plan) {
+      warn("Turn off Plan mode to run a command.");
+      return;
+    }
+    if (task.trim().startsWith("/run ") && !cfg.commands) {
+      type(task);
+      setup(true);
+      return;
+    }
+    warn("");
+    progress("Starting");
+    type("");
+    const ch = new Channel<
+      Approval & { type: string; text: string; event: Entry }
+    >();
+    ch.onmessage = (m) => {
+      if (m.type === "delta") delta((t) => t + m.text);
+      if (m.type === "phase") progress(m.text);
+      if (m.type === "clear") delta("");
+      if (m.type === "approval") review(m);
+      if (m.type === "event")
+        session((old) => old && { ...old, events: [...old.events, m.event] });
+    };
+    session({ ...s, events: [...s.events, { kind: "user", text: task }] });
+    try {
+      session(
+        await invoke<Session>("run", {
+          id: s.id,
+          request: { ...cfg, task, plan },
+          channel: ch,
+        }),
+      );
+    } catch (e) {
+      fail(e);
+      session(s);
+      type(task);
+    } finally {
+      progress("");
+      delta("");
+      review(undefined);
+      void refresh();
+      void scan(s.id);
+      view(undefined);
+    }
+  };
+  const openFile = async (path: string) => {
+    const id = s?.id;
+    try {
+      const text = await invoke<string | null>("preview", { id, path });
+      if (id === current.current)
+        view({ path, text: text ?? "File no longer exists." });
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const erase = async () => {
+    try {
+      await invoke("remove", { id: s?.id });
+      current.current = "";
+      session(undefined);
+      project(undefined);
+      pane("");
+      type("");
+      configure(initial);
+      void refresh();
+    } catch (e) {
+      fail(e);
+    } finally {
+      confirm(false);
+    }
+  };
+  const suggest = (t: string) => {
+    type(t);
+    input.current?.focus();
+  };
+  const mention = draft.match(/(?:^|\s)@([^@\n]*)$/)?.[1];
+  const files =
+    mention === undefined
+      ? []
+      : (p?.files
+          .filter((f) => f.toLowerCase().includes(mention.toLowerCase()))
+          .slice(0, 6) ?? []);
+  const changes = s?.events.filter((e) => e.kind === "write") ?? [];
+  const groups = Array.from(new Set(items.map((i) => i.root)));
+  const windowAction = (op: "close" | "toggleMaximize" | "minimize") => {
+    if (isTauri()) void getCurrentWindow()[op]();
+  };
+  return (
+    <div
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest(".popup,.model,.localmenu"))
+          setMenu("");
+      }}
+      className={"app" + (light ? " light" : "")}
+    >
+      {sidebar && (
+        <aside>
+          <div data-tauri-drag-region className="brand">
+            <img src={logo} />
+            Orbyte Relay
+            <div data-tauri-drag-region className="spacer" />
+            <button aria-label="Hide sidebar" onClick={() => side(false)}>
+              <PanelLeft />
+            </button>
+          </div>
+          <button
+            disabled={busy}
+            onClick={() => (s ? load("new_session", s.id) : load("open"))}
+          >
+            <SquarePen />
+            New thread
+          </button>
+          <div className="search">
+            <Search />
+            <input
+              ref={lookup}
+              placeholder="Search"
+              value={search}
+              onChange={(e) => filter(e.target.value)}
+            />
+            <kbd>Ctrl K</kbd>
+          </div>
+          <button disabled={busy} onClick={() => setSkills(true)}>
+            <BookOpen />
+            Skills
+          </button>
+          <button disabled={busy} onClick={() => setup(true)}>
+            <Layers />
+            Models
+          </button>
+          {items.some((i) => pins.includes(i.id)) && (
+            <>
+              <h4>Pinned</h4>
+              {items
+                .filter((i) => pins.includes(i.id))
+                .map((i) => (
+                  <button
+                    key={i.id}
+                    disabled={busy}
+                    onClick={() => load("session", i.id)}
+                  >
+                    <Pin />
+                    <span>{i.title}</span>
+                  </button>
+                ))}
+            </>
+          )}
+          <h4>
+            Threads
+            <button
+              title="Open project"
+              disabled={busy}
+              onClick={() => load("open")}
+            >
+              <FolderPlus />
+            </button>
+          </h4>
+          <nav>
+            {!groups.length && (
+              <button onClick={() => load("open")}>
+                <FolderPlus />
+                Add a project
+              </button>
+            )}
+            {groups.map((root) => {
+              const matches = items.filter(
+                (i) =>
+                  i.root === root &&
+                  (i.title + " " + root)
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+              );
+              return (
+                matches.length > 0 && (
+                  <div key={root}>
+                    <div className="folder" title={root}>
+                      <FolderOpen />
+                      {basename(root)}
+                    </div>
+                    {matches.map((i) => (
+                      <button
+                        key={i.id}
+                        title={i.title + " · " + i.status}
+                        disabled={busy}
+                        className={i.id === s?.id ? "selected" : ""}
+                        onClick={() => load("session", i.id)}
+                      >
+                        <span>{i.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )
+              );
+            })}
+          </nav>
+          <button
+            onClick={() => {
+              theme(!light);
+              localStorage.theme = light ? "dark" : "light";
+            }}
+          >
+            {light ? <Moon /> : <Sun />}
+            {light ? "Dark" : "Light"} theme
+          </button>
+          <button disabled={busy} onClick={() => setup(true)}>
+            <Gear />
+            Settings
+          </button>
+        </aside>
+      )}
+      <main>
+        <header data-tauri-drag-region>
+          {!sidebar && (
+            <button aria-label="Toggle sidebar" onClick={() => side(true)}>
+              <PanelLeft />
+            </button>
+          )}
+          <strong>{s?.events.length ? s.title : "New thread"}</strong>
+          {s && <span className="crumb">{p?.name}</span>}
+          <div data-tauri-drag-region className="spacer" />
+          {p?.branch && (
+            <small>
+              <GitBranch />
+              {p.branch}
+            </small>
+          )}
+          {s && (
+            <>
+              <button
+                title={pins.includes(s.id) ? "Unpin" : "Pin thread"}
+                className={pins.includes(s.id) ? "selected" : ""}
+                onClick={() => {
+                  const next = pins.includes(s.id)
+                    ? pins.filter((x) => x !== s.id)
+                    : [...pins, s.id];
+                  pin(next);
+                  localStorage.pinned = JSON.stringify(next);
+                }}
+              >
+                <Pin />
+              </button>
+              <button
+                title="Fork thread"
+                disabled={busy}
+                onClick={() => load("fork", s.id)}
+              >
+                <GitFork />
+              </button>
+              <button
+                title="Terminal"
+                onClick={() => pane(panel === "Terminal" ? "" : "Terminal")}
+              >
+                <Terminal />
+              </button>
+              <button
+                title="Delete session"
+                disabled={busy}
+                onClick={() => confirm(true)}
+              >
+                <Trash2 />
+              </button>
+              <button
+                className={panel ? "selected" : ""}
+                onClick={() => pane(panel ? "" : "Files")}
+              >
+                <PanelRight />
+                Code
+              </button>
+            </>
+          )}
+          {isTauri() && (
+            <div className="winctl">
+              <button title="Minimize" onClick={() => windowAction("minimize")}>
+                <Minus />
+              </button>
+              <button
+                title="Maximize or restore"
+                onClick={() => windowAction("toggleMaximize")}
+              >
+                <Square />
+              </button>
+              <button title="Close" onClick={() => windowAction("close")}>
+                <X />
+              </button>
+            </div>
+          )}
+        </header>
+        <div className="body">
+          <div className={s?.events.length ? "center" : "center empty"}>
+            <div className={"flow" + (!s?.events.length ? " start" : "")}>
+              {!s?.events.length ? (
+                <div className="welcome">
+                  <h1>Let’s build</h1>
+                  <button className="project" onClick={() => load("open")}>
+                    <span>{p?.name ?? "Select a project"}</span>
+                    <ChevronDown />
+                  </button>
+                </div>
+              ) : (
+                <div className="thread">
+                  {s.events.map((e, i) => (
+                    <RecordView key={i} e={e} />
+                  ))}
+                  {stream && (
+                    <article>
+                      <b>Relay</b>
+                      <div>{stream}</div>
+                    </article>
+                  )}
+                  {busy && <small className="phase">{phase}</small>}
+                  {!busy && changes.length > 0 && (
+                    <button
+                      className="reviewbutton"
+                      onClick={() => pane("Changes")}
+                    >
+                      <FileCode2 />
+                      {changes.length} {changes.length === 1 ? "edit" : "edits"}
+                      <div className="spacer" />
+                      Review changes
+                      <ChevronRight />
+                    </button>
+                  )}
+                  <div ref={end} />
+                </div>
+              )}
+            </div>
+            <div className="dock">
+              {error && (
+                <button className="warning" onClick={() => warn("")}>
+                  {error} ×
+                </button>
+              )}
+              {remote(cfg.provider) && (
+                <p className="warning">
+                  Sending tasks, recent history, file names and AGENTS.md to{" "}
+                  {cfg.provider}.
+                </p>
+              )}
+              <div className="composer">
+                {menu === "model" && (
+                  <div className="popup">
+                    <h4>Model</h4>
+                    {Object.entries(models)
+                      .filter(([id]) => !cfg.local || !remote(id))
+                      .map(([id, model]) => (
+                        <button
+                          key={id}
+                          className={id === cfg.provider ? "selected" : ""}
+                          onClick={() => {
+                            configure({
+                              ...cfg,
+                              provider: id,
+                              model: id === cfg.provider ? cfg.model : model,
+                            });
+                            setMenu("");
+                          }}
+                        >
+                          {id}
+                          <small>
+                            {id === cfg.provider ? cfg.model : model}
+                          </small>
+                        </button>
+                      ))}
+                    <hr />
+                    <button
+                      onClick={() => {
+                        setup(true);
+                        setMenu("");
+                      }}
+                    >
+                      <Gear />
+                      Configure providers
+                    </button>
+                  </div>
+                )}
+                {menu === "local" && (
+                  <div className="popup left">
+                    <button onClick={() => load("open")}>
+                      <FolderOpen />
+                      Open folder
+                    </button>
+                    {s && (
+                      <>
+                        <button
+                          onClick={() => {
+                            setMenu("");
+                            suggest("/run git worktree list");
+                          }}
+                        >
+                          <GitBranch />
+                          List worktrees
+                        </button>
+                        <button
+                          onClick={() => {
+                            setMenu("");
+                            suggest(
+                              "/run git worktree add --detach ../relay-" +
+                                crypto.randomUUID().slice(0, 8) +
+                                " HEAD",
+                            );
+                          }}
+                        >
+                          <GitFork />
+                          Create detached worktree
+                        </button>
+                        <p>
+                          Review and run the command, then open the new folder
+                          as a project.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {files.length > 0 && (
+                  <div className="mentions">
+                    {files.map((f) => (
+                      <button
+                        key={f}
+                        onClick={() =>
+                          suggest(
+                            draft.slice(0, draft.lastIndexOf("@")) +
+                              "@" +
+                              f +
+                              " ",
+                          )
+                        }
+                      >
+                        <FileCode2 />
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <textarea
+                  ref={input}
+                  rows={2}
+                  disabled={busy}
+                  value={draft}
+                  placeholder={
+                    busy
+                      ? "Working…"
+                      : plan
+                        ? "Describe what you want to plan"
+                        : "Ask anything, @ to mention files, / for commands"
+                  }
+                  onChange={(e) => type(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      if (!s) void load("open");
+                      else void run();
+                    }
+                  }}
+                />
+                <div className="row">
+                  <button
+                    title="Attach project context"
+                    disabled={busy}
+                    onClick={() => (s ? pane("Files") : load("open"))}
+                  >
+                    <Plus />
+                  </button>
+                  <button
+                    title="Toggle Plan mode"
+                    disabled={busy}
+                    className={plan ? "selected" : ""}
+                    onClick={() => setPlan(!plan)}
+                  >
+                    <ListChecks />
+                    {plan ? "Plan mode" : "Plan"}
+                  </button>
+                  <div data-tauri-drag-region className="spacer" />
+                  <button
+                    className="model"
+                    disabled={busy}
+                    onClick={() => setMenu(menu === "model" ? "" : "model")}
+                  >
+                    <span>
+                      {cfg.model === "default" ? cfg.provider : cfg.model}
+                    </span>
+                    <ChevronDown />
+                  </button>
+                  {busy ? (
+                    <button
+                      className="send"
+                      aria-label="Cancel task"
+                      onClick={() => invoke("cancel")}
+                    >
+                      <Square />
+                    </button>
+                  ) : (
+                    <button
+                      className="send"
+                      aria-label="Send task"
+                      disabled={!draft.trim()}
+                      onClick={() => (s ? run() : load("open"))}
+                    >
+                      <ArrowUp />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="meta">
+                <button
+                  className="localmenu"
+                  disabled={busy}
+                  onClick={() => setMenu(menu === "local" ? "" : "local")}
+                >
+                  <Monitor />
+                  Local
+                  <ChevronDown />
+                </button>
+                <button disabled={busy} onClick={() => setup(true)}>
+                  {cfg.local ? <ShieldCheck /> : <Globe />}
+                  {cfg.local ? "Local only" : cfg.provider} ·{" "}
+                  {cfg.commands ? "Ask before running" : "Commands off"}
+                  <ChevronDown />
+                </button>
+                <div data-tauri-drag-region className="spacer" />
+                <small>{s?.events.length ? s.status : null}</small>
+              </div>
+              {!s?.events.length && (
+                <div className="examples">
+                  {templates.slice(0, 3).map(([label, t], i) => (
+                    <button key={label} onClick={() => suggest(t)}>
+                      {[<Layers />, <GitBranch />, <Terminal />][i]}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {draft === "/" && (
+                <div className="slashmenu">
+                  {[
+                    "/read ",
+                    "/run ",
+                    "/run git status --short",
+                    "/run git diff --no-ext-diff --no-textconv",
+                  ].map((c) => (
+                    <button key={c} onClick={() => suggest(c)}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          {skills && (
+            <Dialog title="Skills" close={() => setSkills(false)}>
+              <p>Choose a reusable prompt to edit before sending.</p>
+              {templates.map(([label, t]) => (
+                <button
+                  className="skill"
+                  key={label}
+                  onClick={() => {
+                    setSkills(false);
+                    suggest(t);
+                  }}
+                >
+                  <BookOpen />
+                  {label}
+                  <div data-tauri-drag-region className="spacer" />
+                  <ChevronRight />
+                </button>
+              ))}
+            </Dialog>
+          )}
+          {panel && s && (
+            <div
+              className={
+                "inspector" + (panel === "Changes" ? " reviewpane" : "")
+              }
+            >
+              <header>
+                {["Files", "Changes", "Terminal"].map((t) => (
+                  <button
+                    key={t}
+                    className={panel === t ? "selected" : ""}
+                    onClick={() => pane(t)}
+                  >
+                    {t}
+                    {t === "Changes" ? " " + changes.length : ""}
+                  </button>
+                ))}
+                <button
+                  title="Refresh"
+                  onClick={() => {
+                    view(undefined);
+                    void scan(s.id);
+                  }}
+                >
+                  <RotateCw />
+                </button>
+              </header>
+              {panel === "Files" ? (
+                file ? (
+                  <>
+                    <button onClick={() => view(undefined)}>
+                      <ArrowLeft />
+                      {file.path}
+                    </button>
+                    <pre>{file.text}</pre>
+                    <button
+                      disabled={busy}
+                      onClick={() => run("/read " + file.path)}
+                    >
+                      Add to session
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      placeholder="Find file…"
+                      value={query}
+                      onChange={(e) => find(e.target.value)}
+                    />
+                    <p>
+                      {p?.files.length ?? 0}
+                      {p?.truncated ? "+" : ""} indexed files
+                    </p>
+                    {p?.files
+                      .filter((f) =>
+                        f.toLowerCase().includes(query.toLowerCase()),
+                      )
+                      .map((f) => (
+                        <button
+                          className="file"
+                          key={f}
+                          title={f}
+                          onClick={() => openFile(f)}
+                        >
+                          <FileCode2 />
+                          <span>{f}</span>
+                        </button>
+                      ))}
+                  </>
+                )
+              ) : panel === "Changes" ? (
+                <>
+                  <p>Edits approved in this session</p>
+                  {changes.map((e, i) => (
+                    <div key={i}>
+                      <RecordView e={e} expanded />
+                      {e.detail &&
+                        JSON.parse(e.detail).existing &&
+                        !e.detail.includes("[redacted]") && (
+                          <button
+                            disabled={busy || plan}
+                            onClick={() =>
+                              run("/restore " + s.events.indexOf(e))
+                            }
+                          >
+                            Review undo
+                          </button>
+                        )}
+                    </div>
+                  ))}
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      run("/run git diff --no-ext-diff --no-textconv")
+                    }
+                  >
+                    View Git diff
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>Commands run in the project folder.</p>
+                  <button disabled={busy} onClick={() => suggest("/run ")}>
+                    <Terminal />
+                    Enter command
+                  </button>
+                  {s.events
+                    .filter((e) => e.kind.includes("command"))
+                    .map((e, i) => (
+                      <RecordView e={e} key={i} />
+                    ))}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+      {settings && (
+        <Settings
+          config={cfg}
+          close={() => setup(false)}
+          save={(v) => {
+            configure(v);
+            setup(false);
+          }}
+        />
+      )}
+      {approval && (
+        <Review request={approval} answer={answer} provider={cfg.provider} />
+      )}
+      {deleting && (
+        <Dialog title="Delete session?" close={() => confirm(false)}>
+          <p>
+            This removes the conversation and recorded diffs. Project files stay
+            unchanged.
+          </p>
+          <footer>
+            <button onClick={() => confirm(false)}>Cancel</button>
+            <button onClick={erase}>Delete session</button>
+          </footer>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

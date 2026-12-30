@@ -1,0 +1,17 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+.env*
+*.db*
+*.sqlite*
+*.pem
+*.key
+.vscode/
+.idea/
+.playwright/
+*.local
+
+.playwright-cli/
+output/
