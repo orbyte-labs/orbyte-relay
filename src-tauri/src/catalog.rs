@@ -1,0 +1,66 @@
+//! A task-scoped service catalog. Discovery never grants execution.
+use serde_json::{json, Value};
+pub struct Tool {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub fields: &'static [&'static str],
+    pub scope: &'static str,
+}
+const TOOLS: [Tool; 5] = [
+    Tool {
+        name: "read",
+        description: "Read UTF-8 project file, relative path",
+        fields: &["path"],
+        scope: "inspect",
+    },
+    Tool {
+        name: "search",
+        description: "Search project text for a literal string",
+        fields: &["query"],
+        scope: "inspect",
+    },
+    Tool {
+        name: "edit",
+        description: "Replace a unique exact substring after reading the file",
+        fields: &["path", "find", "replacement"],
+        scope: "change",
+    },
+    Tool {
+        name: "write",
+        description: "Create file or replace entire file after read",
+        fields: &["path", "content"],
+        scope: "change",
+    },
+    Tool {
+        name: "run",
+        description: "Run approved argument vector on offline snapshot",
+        fields: &["args"],
+        scope: "sandbox",
+    },
+];
+pub fn available(plan: bool, commands: bool) -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().filter(move |t| match t.scope {
+        "inspect" => true,
+        "change" => !plan,
+        "sandbox" => !plan && commands,
+        _ => false,
+    })
+}
+pub fn schemas(anthropic: bool, plan: bool, commands: bool) -> Vec<Value> {
+    available(plan,commands).map(|t|{
+ let mut properties=json!({});
+ for f in t.fields{properties[f]=if *f=="args"{json!({"type":"array","items":{"type":"string"}})}else{json!({"type":"string"})};}
+ let schema=json!({"type":"object","properties":properties,"required":t.fields,"additionalProperties":false});
+ if anthropic{json!({"name":t.name,"description":t.description,"input_schema":schema})}
+ else{json!({"type":"function","name":t.name,"description":t.description,"parameters":schema,"strict":true})}
+ }).collect()
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn profiles() {
+        assert_eq!(super::schemas(false, true, true).len(), 2);
+        assert_eq!(super::schemas(true, false, false).len(), 4);
+        assert_eq!(super::schemas(false, false, true)[4]["name"], "run");
+    }
+}

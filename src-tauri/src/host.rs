@@ -161,6 +161,18 @@ async fn task(h: &Host, id: String, r: Request, channel: Channel<Value>) -> Resu
     s.provider = r.provider.clone();
     s.status = "Running".into();
     agent::event(&mut s, "user", &r.task, None);
+    if !r.attachments.is_empty() {
+        agent::event(
+            &mut s,
+            "attachments",
+            &r.attachments
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            None,
+        );
+    }
     let save = |s: &Session| storage::save(&h.db.lock().unwrap(), s);
     save(&s)?;
     let result = agent::drive(
@@ -200,6 +212,25 @@ async fn run(
 ) -> Reply<Session> {
     task(&h, id, request, channel).await.map_err(err)
 }
+#[tauri::command]
+async fn inventory() -> Reply<Vec<(&'static str, &'static str, bool)>> {
+    crate::terminal::inventory().await.map_err(err)
+}
+#[tauri::command]
+async fn install_runtime(tool: String) -> Reply<()> {
+    crate::terminal::install(&tool).await.map_err(err)
+}
+#[tauri::command]
+async fn probe(provider: String, model: String, local: bool) -> Reply<String> {
+    let task = r#"{"current_task":"Reply with RELAY_OK. Do not call tools.","mode":"Plan"}"#;
+    let response = model::generate(&provider, local, &model, task, &[], |_| {})
+        .await
+        .map_err(err)?;
+    if !response.text.contains("RELAY_OK") {
+        return Err("Model replied but failed the connection check".into());
+    }
+    Ok(format!("{provider} responded"))
+}
 pub fn launch() {
     tauri::Builder::default()
         .setup(|app| {
@@ -214,6 +245,9 @@ pub fn launch() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            probe,
+            inventory,
+            install_runtime,
             open,
             new_session,
             fork,

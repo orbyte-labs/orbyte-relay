@@ -1,6 +1,12 @@
 # Extension design
 
-The alpha supports compiled adapters and reusable prompts. It does not load third-party code from a checkout. There is no supported installation format or public ABI yet.
+Relay supports compiled adapters and user-selected prompt files. It has no executable plugin ABI.
+
+## Prompt skills
+
+Copy [regression.relay.json](examples/skills/regression.relay.json). Keep exactly four fields. Use numeric `version` 1, a `name` of 1–60 characters, `mode` of `plan` or `agent`, and a nonempty `prompt` that does not begin with a slash command. Keep the whole JSON file under 16 KiB.
+
+Import it in Skills and review the plain text. Inserting replaces the draft and selects the mode. It cannot send a task, install code or approve tools. Keep your file to reuse it. Treat shared prompts as untrusted instructions.
 
 ## Adding an adapter today
 

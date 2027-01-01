@@ -11,4 +11,6 @@ The project license covers original Relay code. Each dependency keeps its own li
 | [SQLite](https://sqlite.org/copyright.html) | Public domain |
 | WebView2 | [Microsoft distribution terms](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) |
 
+Playwright is an Apache-2.0 development dependency. Docker images are downloaded separately by digest and retain their upstream licenses.
+
 Codex CLI and Claude Code are optional separate installations. Relay does not include their source, binaries, brand assets or model weights. Before distributing binaries, generate an inventory for the exact target and include the complete applicable notices and license texts.

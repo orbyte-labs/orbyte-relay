@@ -2,7 +2,7 @@
 
 A local-first desktop workspace for making and reviewing code changes with an AI agent. Open a folder, choose a model, ask for a plan, and review each proposed action. No Orbyte account, telemetry service or hosted agent is required.
 
-**Windows developer alpha · Apache-2.0** • [Security model](SECURITY_MODEL.md) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
+**Windows release candidate · Apache-2.0** • [Security model](SECURITY_MODEL.md) • [Roadmap](ROADMAP.md) • [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -22,13 +22,19 @@ npm run tauri -- dev
 
 Build an unsigned local NSIS installer with `npm run tauri -- build`. The first compilation downloads dependencies. If using GNU windres on Windows, choose a target directory without spaces.
 
-1. Open a trusted project with **Ctrl+O**. Try **Code → Files** or type `/read README.md`. Neither requires a model.
-2. Under **Models**, set the exact ID of a downloaded model served by Ollama, LM Studio or llama.cpp. Relay does not install a model.
-3. Choose **Plan** and ask “Where is input validated? Read the implementation and outline a regression test.” Inspect the requested files before approving.
-4. Switch Plan off and ask for the change. Review the diff. **Changes → Review undo** proposes a reverse edit for eligible files.
-5. To run tests on a trusted checkout, enable host command requests in Settings. Type `/run cargo test`, inspect the arguments and approve once. Use a JSON array for arguments containing spaces, for example `/run ["node","test suite.js"]`.
+## Fix your first bug
 
-**Approved commands run with your OS privileges.** A test script can read other files, start background processes or use the network. Use a disposable VM for unfamiliar code. Local-only mode restricts Relay's own inference endpoints. It cannot confine other programs.
+Open **examples/checkout** in Relay Desktop with **Ctrl+O**. It has one deliberate bug and no third-party dependencies. Try `/search subtotal` or `/read price.cjs` without a model. The browser preview supports local folder inspection only and forgets it on refresh.
+
+1. In **Models**, enter the exact ID served by your local runtime. For a hosted model, turn off local-only mode, choose the provider and configure its credential. Use **Test connection**. A probe may incur provider charges.
+2. Select **Plan**, attach `receipt.txt` with the paperclip and ask “Why does checkout report the wrong subtotal? Read the code and outline a regression test.” Inspect each read. Edit the plan before handing it to Agent.
+3. Start Docker Desktop with Linux containers. In **Settings → Sandbox**, check Docker and download the pinned Node image. Enable command requests. In Agent mode set the verification command to `node check.cjs`.
+4. Ask “Fix the subtotal in price.cjs only. Leave check.cjs unchanged.” Review the snapshot and test command. Check the final diff before allowing the write. Three boxes at twelve credits should total 36.
+5. Run `/run node check.cjs` again or try **Changes → Review undo**. Commands run in fresh offline containers. Installed dependencies and other container writes disappear between runs.
+
+**Bring your own skill.** Open Skills and import [the regression planner](examples/skills/regression.relay.json). Inspect the prompt, insert it and adapt it. Share a small example through a [pull request](CONTRIBUTING.md). See the [format](PLUGIN_SYSTEM.md).
+
+**Privacy.** A remote task can send attachments on every step. Review files for sensitive content. Relay accepts bounded text, PNG, JPEG and PDF inputs depending on the adapter. The sandbox only isolates project commands. Provider CLIs still run on the host. [Read the security model](SECURITY_MODEL.md) before using real projects.
 
 ## Models
 
@@ -46,17 +52,20 @@ Remote API environment variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEE
 - Mention a path with **@**. The mention inserts a reference. The agent still needs approval to read its contents.
 - Pin or fork a thread. A fork shares the working folder. Use **Local → Create detached worktree** to prepare a Git command for a separate checkout, then open that folder.
 - Inspect model output, file reads, proposed replacements and exit status. The command panel runs individual programs without a shell or interactive terminal.
-- The four built-in skills insert editable prompts. Editing a prompt does not grant it permissions.
+- Skills insert editable prompts. Editing a prompt does not grant it permissions.
 
 ## Development
 
 ```powershell
 npm run check
 npm run build
+npm run test:ui
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked --features custom-protocol
 ```
+
+UI tests use Chrome locally. CI installs Playwright Chromium. For Docker tests download the pinned Node, Python and Git images in Settings, then run `cargo test --locked -- --ignored --skip live_coding`. The optional `live_coding` test sends a disposable project to an authenticated Codex CLI and can consume quota.
 
 The scenario suite uses scripted model replies over loopback and real temporary files and processes. It requires Git and Node, with no API keys. The screenshots above show the frontend rendered in Chromium. See [architecture](ARCHITECTURE.md), [product scope](PRODUCT_SPEC.md), [extension design](PLUGIN_SYSTEM.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

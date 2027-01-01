@@ -1,7 +1,7 @@
 {
   "productName": "Orbyte Relay",
   "identifier": "labs.orbyte.relay",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -18,6 +18,7 @@
         "minHeight": 620,
         "theme": "Dark",
         "backgroundColor": "#101113",
+        "dragDropEnabled": false,
         "decorations": false
       }
     ],

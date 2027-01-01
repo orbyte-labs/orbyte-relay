@@ -1,0 +1,1 @@
+A shop orders three boxes at 12 credits per box. The expected subtotal is 36 credits.

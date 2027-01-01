@@ -62,10 +62,14 @@ fn setup(dir: &tempfile::TempDir, provider: String) -> (Session, Request) {
         commands: true,
         task: "Repair and verify".into(),
         plan: false,
+        preview: false,
+        attachments: vec![],
+        verify: String::new(),
     };
     (s, r)
 }
 #[tokio::test]
+#[ignore = "requires pinned Docker images"]
 async fn repair_two_files_and_test() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("sum.js"), "module.exports=(a,b)=>a-b").unwrap();
@@ -191,4 +195,93 @@ async fn undo_checks_the_exact_reviewed_content() {
     .await
     .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+}
+
+#[tokio::test]
+#[ignore = "live Codex account and Docker required"]
+async fn live_coding() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("sum.js"), "module.exports=(a,b)=>a-b").unwrap();
+    fs::write(
+        d.path().join("verify.js"),
+        "require('assert').strictEqual(require('./sum.js')(2,3),5);console.log('verified')",
+    )
+    .unwrap();
+    let (mut s, mut r) = setup(&d, "Codex CLI".into());
+    r.model = "default".into();
+    r.local = false;
+    r.preview = true;
+    r.task="Read sum.js then fix addition by writing sum.js. Then run node verify.js before responding. Only modify sum.js. No other commands.".into();
+    let gate = Gate::default();
+    drive(
+        &mut s,
+        &r,
+        &gate,
+        &CancellationToken::new(),
+        |v| {
+            if v["type"] == "approval" {
+                let a = &v["action"];
+                let ok = match a["tool"].as_str() {
+                    Some("read") => true,
+                    Some("write") => a["path"] == "sum.js",
+                    Some("run") => a["args"] == json!(["node", "verify.js"]),
+                    _ => false,
+                };
+                assert_eq!(
+                    fs::read_to_string(d.path().join("sum.js")).unwrap(),
+                    "module.exports=(a,b)=>a-b"
+                );
+                gate.decide(v["id"].as_str().unwrap(), ok).unwrap()
+            }
+        },
+        |_| Ok(()),
+    )
+    .await
+    .unwrap();
+    println!("{:?}", s.events.iter().map(|e| &e.kind).collect::<Vec<_>>());
+    assert!(s
+        .events
+        .iter()
+        .any(|e| e.kind == "command" && e.detail.as_ref().unwrap().contains("verified")));
+    assert!(s.events.iter().any(|e| e.kind == "write"));
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Docker images"]
+async fn failed_verification_discards_overlay() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("original.js"), "old").unwrap();
+    fs::write(d.path().join("check.js"), "process.exit(1)").unwrap();
+    let (mut s, mut r) = setup(
+        &d,
+        fixture(vec![
+            r#"{"tool":"read","path":"original.js"}"#,
+            r#"{"tool":"write","path":"original.js","content":"new"}"#,
+            r#"{"tool":"write","path":"extra.js","content":"extra"}"#,
+            "Done.",
+        ]),
+    );
+    r.preview = true;
+    r.verify = "node check.js".into();
+    let gate = Gate::default();
+    let result = drive(
+        &mut s,
+        &r,
+        &gate,
+        &CancellationToken::new(),
+        |v| {
+            if v["type"] == "approval" {
+                gate.decide(v["id"].as_str().unwrap(), true).unwrap()
+            }
+        },
+        |_| Ok(()),
+    )
+    .await;
+    assert!(result.is_err());
+    assert_eq!(s.events.last().unwrap().kind, "failed command");
+    assert_eq!(
+        fs::read_to_string(d.path().join("original.js")).unwrap(),
+        "old"
+    );
+    assert!(!d.path().join("extra.js").exists());
 }

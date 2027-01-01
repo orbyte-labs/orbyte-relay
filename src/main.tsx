@@ -1,7 +1,10 @@
+import { ImportSkill } from "./skill";
 import { useState, useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
-import { invoke, Channel, isTauri } from "@tauri-apps/api/core";
+import { previewInvoke, openFolder } from "./browser";
+import { Attachments, Plan, readUpload, type Upload } from "./context";
+import { invoke as nativeInvoke, Channel, isTauri } from "@tauri-apps/api/core";
 import {
   FolderOpen,
   Minus,
@@ -15,7 +18,10 @@ import {
   PanelRight,
   Square,
   Search,
-  Plus,
+  Paperclip,
+  Bot,
+  LockKeyhole,
+  ClipboardCheck,
   ChevronDown,
   Trash2,
   RotateCw,
@@ -56,6 +62,7 @@ type Project = {
   branch?: string;
   truncated: boolean;
 };
+const invoke = isTauri() ? nativeInvoke : previewInvoke;
 const initial = {
   provider: "Ollama",
   model: "qwen2.5-coder:7b",
@@ -68,6 +75,27 @@ function App() {
     [s, session] = useState<Session>(),
     [p, project] = useState<Project>(),
     [cfg, configure] = useState<Config>(initial);
+  const [uploads, attach] = useState<Upload[]>([]),
+    [verify, verifyWith] = useState(""),
+    [drag, dragging] = useState(false);
+  const folder = useRef<HTMLInputElement>(null),
+    picker = useRef<HTMLInputElement>(null);
+  const add = async (selected: File[]) => {
+    try {
+      if (selected.length + uploads.length > 6)
+        throw Error("Up to six attachments");
+      const next = [
+        ...uploads,
+        ...(await Promise.all(selected.map(readUpload))),
+      ];
+      if (next.reduce((n, a) => n + a.data.length, 0) > 8400000)
+        throw Error("Select up to 6 MiB in total");
+      attach(next);
+      warn("");
+    } catch (e) {
+      warn(String(e));
+    }
+  };
   const [phase, progress] = useState(""),
     [draft, type] = useState(""),
     [stream, delta] = useState(""),
@@ -108,14 +136,8 @@ function App() {
     lookup = useRef<HTMLInputElement>(null),
     current = useRef("");
   const busy = !!phase;
-  const fail = (e: unknown) =>
-    warn(
-      isTauri()
-        ? String(e)
-        : "Open Relay in the desktop app to access local projects.",
-    );
+  const fail = (e: unknown) => warn(String(e));
   const refresh = async () => {
-    if (!isTauri()) return;
     try {
       list(await invoke<Item[]>("history"));
     } catch (e) {
@@ -135,6 +157,10 @@ function App() {
     setMenu("");
     warn("");
     try {
+      if (!isTauri() && method === "open") {
+        folder.current?.click();
+        return;
+      }
       const item = await invoke<Session | null>(method, { id });
       if (!item) return;
       current.current = item.id;
@@ -145,6 +171,8 @@ function App() {
       pane("");
       if (s) {
         type("");
+        attach([]);
+        verifyWith("");
         setPlan(false);
       }
       if (method !== "open" || !s)
@@ -222,6 +250,18 @@ function App() {
   };
   const run = async (task = draft) => {
     if (!s || busy || !task.trim()) return;
+    if (!isTauri() && !/^\/(read|search) /.test(task)) {
+      warn(
+        "Browser preview · Use /read or /search here. Open Relay Desktop to use models and edit files.",
+      );
+      return;
+    }
+    if (task.trim().startsWith("/") && uploads.length) {
+      warn(
+        "Use attachments with a model task. Remove them to run a local command.",
+      );
+      return;
+    }
     if (task.trim().startsWith("/run ") && plan) {
       warn("Turn off Plan mode to run a command.");
       return;
@@ -234,26 +274,35 @@ function App() {
     warn("");
     progress("Starting");
     type("");
-    const ch = new Channel<
-      Approval & { type: string; text: string; event: Entry }
-    >();
-    ch.onmessage = (m) => {
-      if (m.type === "delta") delta((t) => t + m.text);
-      if (m.type === "phase") progress(m.text);
-      if (m.type === "clear") delta("");
-      if (m.type === "approval") review(m);
-      if (m.type === "event")
-        session((old) => old && { ...old, events: [...old.events, m.event] });
-    };
+    const ch = isTauri()
+      ? new Channel<Approval & { type: string; text: string; event: Entry }>()
+      : undefined;
+    if (ch)
+      ch.onmessage = (m) => {
+        if (m.type === "delta") delta((t) => t + m.text);
+        if (m.type === "phase") progress(m.text);
+        if (m.type === "clear") delta("");
+        if (m.type === "approval") review(m);
+        if (m.type === "event")
+          session((old) => old && { ...old, events: [...old.events, m.event] });
+      };
     session({ ...s, events: [...s.events, { kind: "user", text: task }] });
     try {
       session(
         await invoke<Session>("run", {
           id: s.id,
-          request: { ...cfg, task, plan },
+          request: {
+            ...cfg,
+            task,
+            plan,
+            preview: true,
+            attachments: uploads,
+            verify: plan || !cfg.commands ? "" : verify,
+          },
           channel: ch,
         }),
       );
+      attach([]);
     } catch (e) {
       fail(e);
       session(s);
@@ -317,6 +366,31 @@ function App() {
       }}
       className={"app" + (light ? " light" : "")}
     >
+      <input
+        type="file"
+        hidden
+        ref={folder}
+        {...{ webkitdirectory: "" }}
+        multiple
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          if (files.length) {
+            const item = openFolder(files, initial);
+            void load("session", item.id);
+          }
+          e.target.value = "";
+        }}
+      />
+      <input
+        type="file"
+        hidden
+        multiple
+        ref={picker}
+        onChange={(e) => {
+          void add(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
       {sidebar && (
         <aside>
           <div data-tauri-drag-region className="brand">
@@ -440,6 +514,14 @@ function App() {
             </button>
           )}
           <strong>{s?.events.length ? s.title : "New thread"}</strong>
+          {!isTauri() && (
+            <span
+              className="previewnote"
+              title="Local files stay in this browser tab. Use Relay Desktop for AI, sandbox and writes."
+            >
+              Read-only preview
+            </span>
+          )}
           {s && <span className="crumb">{p?.name}</span>}
           <div data-tauri-drag-region className="spacer" />
           {p?.branch && (
@@ -514,7 +596,7 @@ function App() {
             <div className={"flow" + (!s?.events.length ? " start" : "")}>
               {!s?.events.length ? (
                 <div className="welcome">
-                  <h1>Let’s build</h1>
+                  <h1>{plan ? "What should we plan?" : "Let’s build"}</h1>
                   <button className="project" onClick={() => load("open")}>
                     <span>{p?.name ?? "Select a project"}</span>
                     <ChevronDown />
@@ -522,9 +604,22 @@ function App() {
                 </div>
               ) : (
                 <div className="thread">
-                  {s.events.map((e, i) => (
-                    <RecordView key={i} e={e} />
-                  ))}
+                  {s.events.map((e, i) =>
+                    e.kind === "plan" ? (
+                      <Plan
+                        key={i}
+                        value={e.text}
+                        implement={(text) => {
+                          setPlan(false);
+                          suggest(
+                            "Implement this plan, checking each step:\n" + text,
+                          );
+                        }}
+                      />
+                    ) : (
+                      <RecordView key={i} e={e} />
+                    ),
+                  )}
                   {stream && (
                     <article>
                       <b>Relay</b>
@@ -556,21 +651,52 @@ function App() {
               )}
               {remote(cfg.provider) && (
                 <p className="warning">
-                  Sending tasks, recent history, file names and AGENTS.md to{" "}
-                  {cfg.provider}.
+                  Sending tasks, attachments, recent history, file names and
+                  AGENTS.md to {cfg.provider}.
                 </p>
               )}
-              <div className="composer">
+              <div
+                className={
+                  "composer" + (plan ? " planning" : "") + (drag ? " drag" : "")
+                }
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  dragging(true);
+                }}
+                onDragLeave={() => dragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  dragging(false);
+                  if (!busy) void add(Array.from(e.dataTransfer.files));
+                }}
+              >
+                {plan && (
+                  <div className="planhint">
+                    <ListChecks />
+                    Plan · Read and search only
+                    <span>Review the plan before coding</span>
+                  </div>
+                )}
+                <Attachments
+                  files={uploads}
+                  remove={(i) => attach(uploads.filter((_, n) => n !== i))}
+                />
+
                 {menu === "model" && (
-                  <div className="popup">
-                    <h4>Model</h4>
+                  <div className="popup pickerMenu">
+                    <h4>Choose model</h4>
                     {Object.entries(models)
-                      .filter(([id]) => !cfg.local || !remote(id))
+
                       .map(([id, model]) => (
                         <button
                           key={id}
                           className={id === cfg.provider ? "selected" : ""}
                           onClick={() => {
+                            if (cfg.local && remote(id)) {
+                              setup(true);
+                              setMenu("");
+                              return;
+                            }
                             configure({
                               ...cfg,
                               provider: id,
@@ -581,7 +707,16 @@ function App() {
                         >
                           {id}
                           <small>
-                            {id === cfg.provider ? cfg.model : model}
+                            {cfg.local && remote(id) ? (
+                              <>
+                                <LockKeyhole />
+                                Remote
+                              </>
+                            ) : id === cfg.provider ? (
+                              cfg.model
+                            ) : (
+                              model
+                            )}
                           </small>
                         </button>
                       ))}
@@ -608,29 +743,23 @@ function App() {
                         <button
                           onClick={() => {
                             setMenu("");
-                            suggest("/run git worktree list");
+                            suggest("/run git status --short");
                           }}
                         >
                           <GitBranch />
-                          List worktrees
+                          Git status
                         </button>
                         <button
                           onClick={() => {
                             setMenu("");
                             suggest(
-                              "/run git worktree add --detach ../relay-" +
-                                crypto.randomUUID().slice(0, 8) +
-                                " HEAD",
+                              "/run git diff --no-ext-diff --no-textconv",
                             );
                           }}
                         >
-                          <GitFork />
-                          Create detached worktree
+                          <FileCode2 />
+                          Review diff
                         </button>
-                        <p>
-                          Review and run the command, then open the new folder
-                          as a project.
-                        </p>
                       </>
                     )}
                   </div>
@@ -659,6 +788,12 @@ function App() {
 
                 <textarea
                   ref={input}
+                  onPaste={(e) => {
+                    if (e.clipboardData.files.length) {
+                      e.preventDefault();
+                      void add(Array.from(e.clipboardData.files));
+                    }
+                  }}
                   rows={2}
                   disabled={busy}
                   value={draft}
@@ -684,21 +819,31 @@ function App() {
                 />
                 <div className="row">
                   <button
-                    title="Attach project context"
+                    title="Attach files"
+                    aria-label="Attach files"
                     disabled={busy}
-                    onClick={() => (s ? pane("Files") : load("open"))}
+                    onClick={() => picker.current?.click()}
                   >
-                    <Plus />
+                    <Paperclip />
                   </button>
-                  <button
-                    title="Toggle Plan mode"
-                    disabled={busy}
-                    className={plan ? "selected" : ""}
-                    onClick={() => setPlan(!plan)}
-                  >
-                    <ListChecks />
-                    {plan ? "Plan mode" : "Plan"}
-                  </button>
+                  <div className="modeSwitch" aria-label="Agent mode">
+                    <button
+                      aria-pressed={!plan}
+                      disabled={busy}
+                      onClick={() => setPlan(false)}
+                    >
+                      <Bot />
+                      Agent
+                    </button>
+                    <button
+                      aria-pressed={plan}
+                      disabled={busy}
+                      onClick={() => setPlan(true)}
+                    >
+                      <ListChecks />
+                      Plan
+                    </button>
+                  </div>
                   <div data-tauri-drag-region className="spacer" />
                   <button
                     className="model"
@@ -706,7 +851,9 @@ function App() {
                     onClick={() => setMenu(menu === "model" ? "" : "model")}
                   >
                     <span>
-                      {cfg.model === "default" ? cfg.provider : cfg.model}
+                      {cfg.model === "default"
+                        ? cfg.provider
+                        : cfg.provider + " · " + cfg.model}
                     </span>
                     <ChevronDown />
                   </button>
@@ -730,6 +877,18 @@ function App() {
                   )}
                 </div>
               </div>
+              {cfg.commands && !plan && (
+                <label className="verify">
+                  <ClipboardCheck />
+                  Before applying
+                  <input
+                    placeholder="Optional required check, e.g. node test.js"
+                    value={verify}
+                    disabled={busy}
+                    onChange={(e) => verifyWith(e.target.value)}
+                  />
+                </label>
+              )}
               <div className="meta">
                 <button
                   className="localmenu"
@@ -743,7 +902,11 @@ function App() {
                 <button disabled={busy} onClick={() => setup(true)}>
                   {cfg.local ? <ShieldCheck /> : <Globe />}
                   {cfg.local ? "Local only" : cfg.provider} ·{" "}
-                  {cfg.commands ? "Ask before running" : "Commands off"}
+                  {plan
+                    ? "Read only"
+                    : cfg.commands
+                      ? "Sandbox"
+                      : "Review edits"}
                   <ChevronDown />
                 </button>
                 <div data-tauri-drag-region className="spacer" />
@@ -763,6 +926,7 @@ function App() {
                 <div className="slashmenu">
                   {[
                     "/read ",
+                    "/search ",
                     "/run ",
                     "/run git status --short",
                     "/run git diff --no-ext-diff --no-textconv",
@@ -793,6 +957,13 @@ function App() {
                   <ChevronRight />
                 </button>
               ))}
+              <ImportSkill
+                insert={(skill) => {
+                  setSkills(false);
+                  setPlan(skill.mode === "plan");
+                  suggest(skill.prompt);
+                }}
+              />
             </Dialog>
           )}
           {panel && s && (
@@ -896,7 +1067,9 @@ function App() {
                 </>
               ) : (
                 <>
-                  <p>Commands run in the project folder.</p>
+                  <p>
+                    Each command runs in a fresh offline copy of your project.
+                  </p>
                   <button disabled={busy} onClick={() => suggest("/run ")}>
                     <Terminal />
                     Enter command

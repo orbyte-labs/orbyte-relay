@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/orbyte-labs/orbyte-relay/security/advisories/new
+    about: Please keep sensitive details out of public issues.
+  - name: Ask a question or share a skill
+    url: https://github.com/orbyte-labs/orbyte-relay/discussions
+    about: Share a reusable prompt or ask about setup.

@@ -58,9 +58,30 @@ fn args(id: &str, model: &str) -> Result<(&'static str, Vec<String>)> {
     }
     Ok((name, args))
 }
-pub async fn complete(id: &str, model: &str, prompt: &str) -> Result<String> {
-    let (name, args) = args(id, model)?;
+pub async fn complete(
+    id: &str,
+    model: &str,
+    prompt: &str,
+    files: &[crate::attachments::Attachment],
+) -> Result<String> {
+    let (name, mut args) = args(id, model)?;
     let dir = tempfile::tempdir()?;
+    for (index, file) in files.iter().filter(|a| a.mime != "text/plain").enumerate() {
+        ensure!(
+            name == "codex" && file.mime.starts_with("image/"),
+            "CLI does not support this attachment"
+        );
+        let filename = format!(
+            "context-{index}.{}",
+            if file.mime == "image/png" {
+                "png"
+            } else {
+                "jpg"
+            }
+        );
+        std::fs::write(dir.path().join(&filename), file.bytes()?)?;
+        args.splice(1..1, ["--image".into(), filename]);
+    }
     let mut cmd = Command::new(crate::terminal::executable(name)?);
     cmd.env_clear();
     for var in [

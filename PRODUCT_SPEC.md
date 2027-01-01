@@ -2,13 +2,13 @@
 
 Relay is a desktop workspace for a developer who wants to understand, change and test a local repository without creating an Orbyte account. The developer controls the working folder, model and final decisions.
 
-## Alpha journeys
+## Desktop workflows
 
 | Goal | Path | Evidence |
 | --- | --- | --- |
 | Understand a project | Open a folder, select Plan, mention an entry point | Inspect the read request and response |
-| Repair a bug | Turn off Plan, describe the failure, review replacement text | Changes records each accepted edit |
-| Validate | Enable commands for a trusted checkout, run a test, inspect its exit status | Command details include stdout and stderr up to the cap |
+| Repair a bug | Select Agent, describe the failure, review replacement text | Changes records each accepted edit |
+| Validate | Download the sandbox image and enable commands, run a test, inspect its exit status | Command details include stdout and stderr up to the cap |
 | Recover | Reopen a thread, fork for another solution or review undo | Stale file checks prevent restoring over ordinary intervening edits |
 | Work offline | Use Files, local commands or a preconfigured loopback model | No Orbyte backend or sign-in |
 

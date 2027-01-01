@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a workflow for Relay
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example workflow and how to verify it
+      description: Include any new permissions, data disclosures or offline requirements.
+    validations:
+      required: true

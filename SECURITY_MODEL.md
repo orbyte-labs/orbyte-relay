@@ -14,7 +14,13 @@ An existing file must be read during the task before replacement. Rust checks th
 
 ## Processes and network
 
-Command requests start disabled and require explicit approval for each argument vector. The runtime resolves a limited list of programs on absolute PATH entries, removes most inherited variables, closes stdin, limits captured output and times out after 90 seconds. This is **not an OS sandbox**. A permitted interpreter, Git helper or build script can execute arbitrary code as the user. Descendants may survive cancellation. Never approve commands from a repository you do not trust. Do not run elevated.
+Command requests start disabled. Each argument vector requires approval. The desktop sends an archive of indexed project files and staged edits to a new, digest-pinned Linux container through the local Docker engine. Git inspection also includes selected Git metadata, potentially including sensitive historical objects. Ignore rules cannot sanitize a repository. A program can print any snapshot content to the model. Inspect the selected project and provider before approving.
+
+Containers have no network or host mounts, run as UID 65534 with all capabilities dropped, have a read-only root and use temporary storage. Limits include one CPU, 512 MiB memory, 96 processes and a 90 second execution timeout. Cleanup is best effort after interruption. Trust the installed Docker CLI, daemon, images, host kernel and PATH. A container cannot protect against a compromised daemon. Run unfamiliar projects in a disposable VM. Relay never retries failed project commands directly on the host.
+
+The desktop stages model writes in memory. A required verification command must succeed before apply. After approval Relay checks the tested snapshot digest when available and checks old file contents. Review the command and changes to tests yourself. Exit status alone cannot establish correctness. A multi-file write can partially succeed on a filesystem error. Use version control and keep backups.
+
+Attachments are sent as task context, potentially repeatedly. History can include names, model quotations and derived text. Only share files you would send to the selected provider.
 
 Direct HTTP providers use fixed destinations, redirects and proxy discovery disabled, bounded events and timeouts. Local-only mode rejects remote providers and external CLI adapters. A local server may forward prompts to a cloud model. Verify its configuration or enforce egress restrictions separately.
 
@@ -22,7 +28,7 @@ CLI adapters are separate trusted applications. Selecting one permits invocation
 
 ## Persistence
 
-API credentials use OS storage or environment variables. Keys entered in the UI briefly exist in webview memory. They are not part of the provider prompt. Redaction of user content and tool output is best effort. Prompts, file excerpts, output and diffs may remain in plaintext at the app-local data directory in relay.sqlite. Theme and pinned IDs use webview storage. Protect the OS account and disk. Removing a thread does not guarantee forensic erasure or revoke credentials.
+API credentials use OS storage or environment variables. Keys entered in the UI briefly exist in webview memory. They are not part of the provider prompt. Redaction of user content and tool output is best effort. Windows uses per-user DPAPI for session payloads, titles and paths in relay.sqlite. Other platforms use plaintext. Same-user processes, earlier plaintext backups, database remnants and metadata remain risks. Back up before migration and protect the original Windows profile. Theme and pinned IDs use webview storage. Protect the OS account and disk. Removing a thread does not guarantee forensic erasure or revoke credentials.
 
 ## Before stable distribution
 

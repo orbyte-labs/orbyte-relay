@@ -839,3 +839,193 @@ header .spacer,
     min-width: 300px;
   }
 }
+.previewnote {
+  margin-left: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.composer .modeSwitch,
+.tabs {
+  display: flex;
+  gap: 3px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 3px;
+  width: fit-content;
+}
+.composer .modeSwitch button,
+.tabs button {
+  max-width: none;
+  padding: 5px 10px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.composer .modeSwitch [aria-pressed="true"],
+.tabs .selected {
+  background: var(--line);
+  color: var(--text);
+  box-shadow: 0 1px 3px #0001;
+}
+.tabs {
+  margin: 0 0 18px;
+}
+.planning .modeSwitch [aria-pressed="true"] {
+  background: #4999ff26;
+  color: #77bcff;
+}
+.light .planning .modeSwitch [aria-pressed="true"] {
+  color: #1458bf;
+}
+.planning,
+.composer.drag {
+  border-color: #5096f4aa;
+}
+.planhint,
+.verify,
+.attachments,
+.attached {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.planhint {
+  margin: 0 6px 11px;
+  color: #77bcff;
+  font-weight: 500;
+}
+.light .planhint {
+  color: #2061b4;
+}
+.planhint span {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: auto;
+  font-size: 12px;
+}
+.composer .model {
+  max-width: 48%;
+}
+.composer .row {
+  gap: 6px;
+}
+.composer .pickerMenu {
+  width: 320px;
+  max-width: 98%;
+  max-height: min(370px, 44vh);
+}
+.composer .pickerMenu button {
+  padding: 9px 10px;
+}
+.attachments {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.attached {
+  max-width: 250px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 0;
+  background: var(--bg);
+}
+.composer .attached button:first-child {
+  max-width: calc(100% - 30px);
+}
+.filepeek {
+  flex-basis: 100%;
+  max-height: 160px;
+  overflow: auto;
+}
+.filepeek img {
+  max-height: 140px;
+  max-width: 100%;
+  border-radius: 8px;
+}
+.filepeek pre {
+  margin: 0;
+}
+.verify {
+  margin: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.verify input {
+  flex: 1;
+  border-bottom: 1px solid var(--line);
+  padding: 6px;
+  font:
+    12px Consolas,
+    monospace;
+}
+.planCard {
+  padding: 0 18px 17px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--side);
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+}
+.planCard header {
+  padding: 0;
+}
+.planCard h1,
+.planCard h2 {
+  font-size: 18px;
+  letter-spacing: 0;
+}
+.planCard textarea {
+  margin-top: 14px;
+  min-height: 200px;
+  font-family: Consolas, monospace;
+}
+.runtimes {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.runtimes .row {
+  min-height: 36px;
+}
+section .outline,
+.runtimes button {
+  border: 1px solid var(--line);
+}
+section small {
+  white-space: normal;
+}
+section {
+  max-height: 92vh;
+}
+@media (max-width: 1140px) {
+  .planhint span {
+    display: none;
+  }
+  .composer .row {
+    flex-wrap: wrap;
+  }
+  .composer .model {
+    max-width: 40%;
+  }
+  .modeSwitch svg {
+    display: none;
+  }
+}
+
+.import-skill {
+  margin-top: 12px;
+  border-top: 1px solid #8884;
+  padding-top: 16px;
+}
+.import-skill input {
+  display: block;
+  margin: 12px 0;
+}
+.import-skill pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 150px;
+  overflow: auto;
+  font: inherit;
+  line-height: 1.5;
+}

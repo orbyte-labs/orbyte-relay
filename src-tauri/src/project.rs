@@ -52,7 +52,7 @@ fn permitted(name: &str) -> bool {
         .iter()
         .any(|s| n.ends_with(s))
 }
-fn link(meta: &fs::Metadata) -> bool {
+pub fn link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -104,6 +104,7 @@ pub fn inspect(root: &Path) -> Result<Project> {
     let walker = ignore::WalkBuilder::new(root)
         .max_depth(Some(22))
         .parents(false)
+        .require_git(false)
         .git_global(false)
         .git_exclude(false)
         .follow_links(false)
