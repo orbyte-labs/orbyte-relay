@@ -1076,3 +1076,121 @@ section {
   white-space: pre;
   overflow: auto;
 }
+
+.shade > section:has(.automation) {
+  width: min(590px, 93vw);
+}
+.automation nav,
+.automation .timing,
+.jobactions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.automation nav {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 13px;
+  margin-bottom: 18px;
+}
+.automation nav button {
+  flex: 1;
+  justify-content: center;
+  font-size: 13px;
+}
+.automation nav button[aria-pressed="true"] {
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.automation nav svg {
+  width: 15px;
+}
+.automation label {
+  display: block;
+  flex: 1;
+  margin: 12px 0;
+}
+.automation p {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.automation textarea,
+.automation input:not([type="checkbox"]),
+.automation select {
+  display: block;
+  width: 100%;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin-top: 6px;
+  padding: 9px 11px;
+}
+.automation textarea {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  resize: vertical;
+}
+.automation label.consent {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-weight: 400;
+}
+.automation .consent input {
+  flex: none;
+  margin: 0;
+}
+.automation .timing {
+  gap: 16px;
+}
+.automation .timing label {
+  margin: 0;
+}
+.automation section {
+  width: auto;
+  max-height: none;
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--side);
+  box-shadow: none;
+  border-radius: 12px;
+}
+.automation pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 12px;
+}
+.automation .warning {
+  color: var(--warn);
+}
+
+.steps .step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 9px 0;
+}
+.steps .step span {
+  font-size: 12px;
+  color: var(--muted);
+  width: 16px;
+  flex: none;
+}
+.automation .step select,
+.automation .step input:not([type="checkbox"]) {
+  margin: 0;
+  padding: 7px 8px;
+  font-size: 13px;
+  flex: 1;
+}
+.automation .step select {
+  flex: 0 0 96px;
+}
+.steps .step button {
+  font-size: 18px;
+  color: var(--muted);
+}

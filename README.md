@@ -59,6 +59,21 @@ Remote API environment variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEE
 - Inspect model output, file reads, proposed replacements and exit status. The command panel runs individual programs as argument vectors in disposable containers.
 - Skills insert editable prompts. Editing a prompt does not grant it permissions.
 
+## Automations
+
+Open [examples/automation](examples/automation) as the project in Relay Desktop. Start Docker in Linux mode. Install Node and Browser under **Settings → Sandbox**. The browser build downloads Alpine packages and can take several minutes. Enable sandbox commands for interactive checks.
+
+| Workflow | Try it |
+| --- | --- |
+| MCP | Select **Automations → MCP**. Leave the tool field empty to discover tools in `server.cjs`. Send the command and review its snapshot. Then call `subtotal` with `{"price":12,"units":3}`. Expect 36. |
+| Browser | Use the prefilled steps on `index.html`. Relay fills a quantity, clicks Calculate and checks the output in a disposable headless Chromium instance. Change the expectation to 37 to see a failure. |
+| Schedules | Choose **Use in schedule** on either tool, inspect the arguments and authorize a one-off or recurring run. Open the original thread to see its latest report. Local model reviews accept a single project file and a prompt. |
+| Worktrees | Open the root of a trusted Git checkout. Select **Automations → Worktrees** to create a detached checkout at HEAD in a new window. You can run separate tasks in up to four distinct folders, with independent approvals. |
+
+Schedules use local time for the first run and fixed elapsed intervals thereafter. Relay checks for due work while the desktop process runs. Missed intervals coalesce when it reopens. Pause or delete a schedule before changing the project’s trust level. The clock does not wake the machine or launch Relay.
+
+Worktrees live in the app-local worktrees directory. To keep work, create a branch and commit changes in that checkout. Use `git worktree list` to find it and `git worktree remove <path>` once clean. Deleting a thread leaves files intact. Start a new thread in the original checkout for another parallel agent.
+
 ## Development
 
 ```powershell
@@ -72,6 +87,6 @@ cargo test --locked
 cargo build --locked --features custom-protocol
 ```
 
-UI tests use Chrome locally. CI installs Playwright Chromium. For Docker tests download the pinned Node, Python and Git images in Settings, then run `cargo test --locked -- --ignored --skip live_coding`. The optional `live_coding` test sends a disposable project to an authenticated Codex CLI and can consume quota.
+UI tests use Chrome locally. CI installs Playwright Chromium. For Docker tests install Node, Python, Git and Browser in Settings, then run `cargo test --locked -- --ignored --skip live_coding`. The optional `live_coding` test sends a disposable project to an authenticated Codex CLI and can consume quota.
 
 The scenario suite uses scripted model replies over loopback and real temporary files and processes. It requires Git and Node, with no API keys. The screenshots above show the frontend rendered in Chromium. See [architecture](ARCHITECTURE.md), [product scope](PRODUCT_SPEC.md), [extension design](PLUGIN_SYSTEM.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

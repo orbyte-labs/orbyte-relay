@@ -12,7 +12,7 @@ Relay is a desktop workspace for a developer who wants to understand, change and
 | Recover | Reopen a thread, fork for another solution or review undo | Stale file checks prevent restoring over ordinary intervening edits |
 | Work offline | Use Files, local commands or a preconfigured loopback model | No Orbyte backend or sign-in |
 
-Each session belongs to one folder. Provider and model choices persist with the next task. A fork copies history, including old file observations. It does not isolate code. Command permission resets when changing threads. The initial agent accepts one task at a time. Saved threads allow follow-up requests after restart.
+Each session belongs to one folder. Provider and model choices persist with the next task. A fork copies history, including old file observations. It does not isolate code. Command permission resets when changing threads. Separate windows can run concurrently in distinct roots. Each agent has independent approval, pause and cancellation state. Saved threads allow follow-up requests after restart.
 
 ## Product boundaries
 

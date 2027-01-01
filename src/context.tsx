@@ -190,8 +190,9 @@ export function Runtimes() {
         </div>
       ))}
       <p>
-        Downloads contact Docker Hub. Commands use a disposable Linux snapshot
-        with no network or host mounts. Docker Desktop must be running.
+        Browser builds from a pinned Node image and Alpine packages. Other
+        images download from Docker Hub. Commands use a disposable Linux
+        snapshot with no network or host mounts. Docker Desktop must be running.
       </p>
       {error && <p className="warning">{error}</p>}
     </div>

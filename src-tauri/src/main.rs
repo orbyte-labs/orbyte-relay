@@ -7,9 +7,11 @@ mod controls;
 mod host;
 mod model;
 mod project;
+mod schedule;
 mod storage;
 mod terminal;
 mod vault;
+mod worktree;
 fn main() {
     host::launch()
 }

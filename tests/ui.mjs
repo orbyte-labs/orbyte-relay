@@ -66,6 +66,37 @@ try {
   await button("Light theme").click();
   await page.mouse.move(3, 3);
   await shot("light");
+  await button("Automations").click();
+  assert(await button("Schedule").isDisabled());
+  await button("Worktrees").click();
+  assert(await button("Create worktree").isDisabled());
+  await button("MCP").click();
+  await page.getByLabel("Tool name").fill("subtotal");
+  await page.getByLabel("JSON arguments").fill("[]");
+  await button("Add to composer").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByLabel("JSON arguments").fill('{"price":12,"units":3}');
+  await button("Use in schedule").click();
+  assert.match(
+    await page.getByLabel("Command arguments").inputValue(),
+    /subtotal/,
+  );
+  await button("Browser").click();
+  await button("+ Add step").click();
+  await button("Add to composer").click();
+  await page.getByRole("alert").waitFor();
+  await button("Remove step 4").click();
+  await page.getByLabel("Value 1").fill("4");
+  await page.getByLabel("Value 3").fill("48");
+  await page.getByRole("alert").waitFor({ state: "hidden" });
+  await page.mouse.move(1, 1);
+  await shot("browser-check");
+  await button("Add to composer").click();
+  assert.match(
+    await page.locator(".composer textarea").inputValue(),
+    /calculate/,
+  );
+  await page.locator(".composer textarea").fill("");
   await button("Models").click();
   await page.getByText("Relay settings").waitFor();
   await page.locator("input[type=checkbox]").first().uncheck();
@@ -101,9 +132,67 @@ try {
   await button("New thread").click();
   await button("Plan").click();
   await page.getByText("What should we plan?").waitFor();
+  // Simulate the native transport only in this second page. Rust tests
+  // exercise the actual persistence, worktree and container implementations.
+  const native = await browser.newPage();
+  native.setDefaultTimeout(10000);
+  native.on("pageerror", (e) => errors.push(String(e)));
+  await native.addInitScript(() => {
+    const thread = {
+      id: "demo",
+      title: "Demo",
+      root: "demo",
+      status: "Ready",
+      events: [],
+      provider: "Ollama",
+      model: "test",
+      local: true,
+    };
+    let jobs = [];
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      metadata: {
+        currentWindow: { label: "tree-demo" },
+        currentWebview: { label: "tree-demo" },
+      },
+      async invoke(cmd, p) {
+        if (cmd === "session" && p.id === "demo") return thread;
+        if (cmd === "history") return [thread];
+        if (cmd === "inspect") return { name: "demo", root: "demo", files: [] };
+        if (cmd === "schedules") return structuredClone(jobs);
+        if (cmd === "add_schedule" && p.id === "demo") {
+          jobs = [{ ...p, id: "job", enabled: true, status: "Scheduled" }];
+          return;
+        }
+        if (cmd === "manage_schedule") {
+          if (p.action === "delete") jobs = [];
+          else jobs[0].enabled = p.action !== "pause";
+          return;
+        }
+        if (cmd === "new_worktree") return "local/worktrees/demo";
+        throw Error("Unexpected desktop request " + cmd);
+      },
+    };
+  });
+  await native.goto("http://127.0.0.1:4397/");
+  const clickNative = (name) =>
+    native.getByRole("button", { name, exact: true }).click();
+  await native.getByRole("button", { name: "Code", exact: true }).waitFor();
+  await clickNative("Automations");
+  await native.getByLabel("Repeat").selectOption("900");
+  await native.getByRole("checkbox").check();
+  await clickNative("Schedule");
+  await clickNative("Pause");
+  await clickNative("Resume");
+  await clickNative("Remove");
+  await clickNative("Worktrees");
+  await native.getByRole("checkbox").check();
+  await clickNative("Create worktree");
+  await native.getByText("Created local/worktrees/demo").waitFor();
+  await native.close();
   assert.deepEqual(errors, []);
   console.log(
-    "Passed: attachments, sensitive-name filtering, Plan, Agent, themes, providers, browser key lockout, sandbox settings, folder import, preview, read, search, new thread.",
+    "Passed: automations, MCP input validation, browser step editing, attachments, sensitive-name filtering, Plan, Agent, themes, providers, browser key lockout, sandbox settings, folder import, preview, read, search, new thread.",
   );
 } finally {
   await browser?.close();

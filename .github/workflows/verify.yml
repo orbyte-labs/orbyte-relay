@@ -81,6 +81,7 @@ jobs:
           mapfile -t images < <(grep -Eo '(node|python|alpine/git)@sha256:[a-f0-9]{64}' src-tauri/src/terminal.rs)
           test "${#images[@]}" -eq 3
           for image in "${images[@]}"; do docker pull "$image"; done
+      - run: docker build -t orbyte-relay-browser:1 - < src-tauri/runtime/Browser.Dockerfile
       - run: cargo test --locked -- --ignored --skip live_coding
   package:
     name: Windows candidate

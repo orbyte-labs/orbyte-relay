@@ -1,3 +1,4 @@
+import { Automation } from "./automation";
 import { ImportSkill } from "./skill";
 import { useState, useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -6,6 +7,7 @@ import { previewInvoke, openFolder } from "./browser";
 import { Attachments, Plan, readUpload, type Upload } from "./context";
 import { invoke as nativeInvoke, Channel, isTauri } from "@tauri-apps/api/core";
 import {
+  Timer,
   FolderOpen,
   Minus,
   X,
@@ -111,6 +113,7 @@ function App() {
     [stream, delta] = useState(""),
     [approval, review] = useState<Approval>(),
     [error, warn] = useState("");
+  const [automation, automate] = useState(false);
   const [settings, setup] = useState(false),
     [sidebar, side] = useState(true),
     [panel, pane] = useState(""),
@@ -206,6 +209,10 @@ function App() {
   };
   useEffect(() => {
     void refresh();
+    if (isTauri()) {
+      const label = getCurrentWindow().label;
+      if (label.startsWith("tree-")) void load("session", label.slice(5));
+    }
   }, []);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
@@ -213,7 +220,8 @@ function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (editor) setEditor(undefined);
+        if (automation) automate(false);
+        else if (editor) setEditor(undefined);
         else if (limits) showLimits(false);
         else if (menu) setMenu("");
         else if (skills) setSkills(false);
@@ -223,7 +231,15 @@ function App() {
         else if (file) view(undefined);
         else pane("");
       }
-      if (editor || limits || skills || settings || approval || deleting)
+      if (
+        automation ||
+        editor ||
+        limits ||
+        skills ||
+        settings ||
+        approval ||
+        deleting
+      )
         return;
       if (e.ctrlKey && e.key === "n") {
         e.preventDefault();
@@ -442,6 +458,10 @@ function App() {
           <button disabled={busy} onClick={() => setup(true)}>
             <Layers />
             Models
+          </button>
+          <button disabled={busy} onClick={() => automate(true)}>
+            <Timer />
+            Automations
           </button>
           {items.some((i) => pins.includes(i.id)) && (
             <>
@@ -1002,6 +1022,20 @@ function App() {
               )}
             </div>
           </div>
+          {automation && (
+            <Automation
+              id={s?.id}
+              root={s?.root}
+              config={cfg}
+              refresh={() => void refresh()}
+              close={() => automate(false)}
+              insert={(t) => {
+                automate(false);
+                setPlan(false);
+                suggest(t);
+              }}
+            />
+          )}
           {editor && !busy && (
             <Dialog
               title={"Edit " + editor.path}

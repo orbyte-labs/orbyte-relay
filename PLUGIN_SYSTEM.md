@@ -17,6 +17,19 @@ Import it in Skills and review the plain text. Inserting replaces the draft and 
 
 Built-in prompts live in main.tsx. New native actions require a strict serde schema, explicit policy including Plan behavior, a human-readable review, rejection and cancellation tests, and a bounded observation.
 
+## MCP stdio
+
+The Node runner implements [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), the initialized notification, paginated tool discovery and explicit calls. A call starts a fresh connection and requires the name to appear in that connection’s tool list. Text and structured results are observations. Client callbacks, remote transports, client credentials, persistent state and external package installation are unavailable.
+
+Provide a project-relative .cjs, .mjs or .js server with dependencies bundled in the snapshot. Use the Automations dialog or send the following commands individually.
+
+```text
+/run ["mcp","server.cjs","list"]
+/run ["mcp","server.cjs","call","subtotal","{\"price\":12,\"units\":3}"]
+```
+
+The server runs arbitrary code inside the command sandbox. Never include real credentials in arguments. Discovery has the same sandbox access as invocation.
+
 ## Future extension host
 
-Proposed packages declare a stable ID, API range, dependencies, executable digest, capabilities and explicit network origins. Resolve dependencies and signatures before activation. Separate discovery, enablement, invocation, cancellation and removal. Untrusted extensions need OS isolation, capability-scoped IPC, output limits and revocation. MCP tools will use the same review policy as native actions. An extension must never return an approval or acquire an ambient project handle. No marketplace or signature service is required to run the desktop application.
+Proposed packages declare a stable ID, API range, dependencies, executable digest, capabilities and explicit network origins. Resolve dependencies and signatures before activation. Separate discovery, enablement, invocation, cancellation and removal. Untrusted extensions need OS isolation, capability-scoped IPC, output limits and revocation. Interactive MCP calls use the same command review as other sandbox tools. An extension must never return an approval or acquire an ambient project handle. No marketplace or signature service is required to run the desktop application.

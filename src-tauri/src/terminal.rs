@@ -15,7 +15,8 @@ use tokio::{
     time::timeout,
 };
 
-pub const IMAGES: [(&str, &str); 5] = [
+pub const IMAGES: [(&str, &str); 6] = [
+    ("browser", "orbyte-relay-browser:1"),
     (
         "node",
         "node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
@@ -55,6 +56,38 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
                 .all(|a| a.len() <= 2048 && a.chars().all(|c| c.is_ascii() && !c.is_control())),
         "Invalid argument vector"
     );
+    if matches!(args[0].as_str(), "mcp" | "browser") {
+        let path = args.get(1).context("Choose a project entry file")?;
+        ensure!(
+            path.split('/').all(|part| !part.is_empty()
+                && !part.starts_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))),
+            "Expected a relative project path"
+        );
+        if args[0] == "mcp" {
+            ensure!(
+                path.ends_with(".js") || path.ends_with(".cjs") || path.ends_with(".mjs"),
+                "Expected a Node MCP entry"
+            );
+            ensure!(
+                (args.len() == 3 && args[2] == "list")
+                    || (args.len() == 5
+                        && args[2] == "call"
+                        && !args[3].is_empty()
+                        && serde_json::from_str::<serde_json::Value>(&args[4])?.is_object()),
+                "Provide list or call, tool and JSON object"
+            );
+        } else {
+            ensure!(
+                path.ends_with(".html") && args.len() == 3,
+                "Choose a static HTML entry and JSON steps"
+            );
+            let steps: Vec<Vec<String>> = serde_json::from_str(&args[2])?;
+            ensure!(steps.len()<=20&&steps.iter().all(|a|matches!(a.as_slice(),[op,sel] if (op=="click"||op=="wait")&&!sel.is_empty())||matches!(a.as_slice(),[op,sel,_] if (op=="fill"||op=="expect")&&!sel.is_empty())),"Use click, fill, wait or expect steps");
+        }
+    }
     if args[0] == "git" {
         ensure!(
             matches!(
@@ -65,7 +98,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
         );
     }
     let name = match args[0].as_str() {
-        "npm" | "npx" => "node",
+        "mcp" | "npm" | "npx" => "node",
         "python3" => "python",
         v => v,
     };
@@ -73,7 +106,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
         .iter()
         .find(|x| x.0 == name)
         .map(|x| x.1)
-        .context("Choose node, npm, python, git, cargo or go")
+        .context("Choose node, npm, python, git, cargo, go, mcp or browser")
 }
 fn docker() -> Result<Command> {
     let mut cmd =
@@ -127,6 +160,24 @@ pub async fn install(tool: &str) -> Result<()> {
         .find(|x| x.0 == tool)
         .context("Unknown runtime")?
         .1;
+    if tool == "browser" {
+        let mut child = docker()?
+            .args(["build", "--no-cache", "-t", img, "-"])
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let mut input = child.stdin.take().unwrap();
+        input
+            .write_all(include_bytes!("../runtime/Browser.Dockerfile"))
+            .await?;
+        drop(input);
+        ensure!(
+            timeout(Duration::from_secs(2700), child.wait())
+                .await??
+                .success(),
+            "Could not build Chromium. Check Docker, network and disk space."
+        );
+        return Ok(());
+    }
     ensure!(
         timeout(
             Duration::from_secs(600),
@@ -292,7 +343,6 @@ const FLAGS: &[&str] = &[
     "--user=65534:65534",
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges",
-    "--pids-limit=96",
     "--memory=512m",
     "--memory-swap=512m",
     "--cpus=1",
@@ -310,19 +360,32 @@ const FLAGS: &[&str] = &[
 ];
 pub async fn run(snap: Snapshot, args: &[String]) -> Result<(bool, String)> {
     let image = validate(args)?;
+    let helper = match args[0].as_str() {
+        "mcp" => Some(include_str!("../runtime/mcp.cjs")),
+        "browser" => Some(include_str!("../runtime/browser.cjs")),
+        _ => None,
+    };
     let cleanup = Cleanup(format!("relay-{}", uuid::Uuid::new_v4()));
     let mut create = docker()?;
-    create
-        .args(FLAGS)
-        .args([
-            "--name",
-            &cleanup.0,
-            image,
-            "-ec",
-            "mkdir /tmp/project; cd /tmp/project; tar -xf -; exec \"$@\"",
-            "relay",
-        ])
-        .args(args);
+    // Linux counts Chromium's renderer threads against the PID cgroup.
+    let pids = if args[0] == "browser" {
+        "--pids-limit=256"
+    } else {
+        "--pids-limit=96"
+    };
+    create.args(FLAGS).arg(pids).args([
+        "--name",
+        &cleanup.0,
+        image,
+        "-ec",
+        "mkdir /tmp/project; cd /tmp/project; tar -xf -; exec \"$@\"",
+        "relay",
+    ]);
+    if let Some(script) = helper {
+        create.args(["node", "-e", script, "--"]).args(&args[1..]);
+    } else {
+        create.args(args);
+    }
     ensure!(timeout(Duration::from_secs(20),create.status()).await??.success(),"Sandbox unavailable. Start Docker and install the pinned tool in Settings. No host fallback.");
     let mut child = docker()?
         .args(["start", "-ai", &cleanup.0])
@@ -410,6 +473,79 @@ mod tests {
             .await
             .unwrap();
             assert!(ok, "{out}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+    #[test]
+    fn tool_policy() {
+        for args in [
+            vec!["browser", "../index.html", "[]"],
+            vec!["browser", "site.html", r#"[["eval","x"]]"#],
+            vec!["mcp", "-e", "list"],
+            vec!["mcp", "a.js", "call", "x", "[]"],
+            vec!["mcp", "/outside.js", "list"],
+        ] {
+            assert!(validate(&args.into_iter().map(String::from).collect::<Vec<_>>()).is_err());
+        }
+    }
+    #[tokio::test]
+    #[ignore = "requires pinned Docker images"]
+    async fn integrated_tools() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/automation")
+            .canonicalize()
+            .unwrap();
+        for (cmd, expected, needle) in [
+            (vec!["mcp", "server.cjs", "list"], true, "subtotal"),
+            (
+                vec![
+                    "mcp",
+                    "server.cjs",
+                    "call",
+                    "subtotal",
+                    r#"{"price":12,"units":3}"#,
+                ],
+                true,
+                "36",
+            ),
+            (
+                vec!["mcp", "server.cjs", "call", "missing", "{}"],
+                false,
+                "not advertised",
+            ),
+            (
+                vec![
+                    "browser",
+                    "index.html",
+                    r##"[["fill","#units","3"],["click","#calculate"],["expect","#total","36"]]"##,
+                ],
+                true,
+                "Total: 36",
+            ),
+            (
+                vec![
+                    "browser",
+                    "index.html",
+                    r##"[["expect","#total","wrong"]]"##,
+                ],
+                false,
+                "Check failed",
+            ),
+        ] {
+            let (ok, msg) = run(
+                snapshot(&root, &Overlay::new(), false).unwrap(),
+                &cmd.into_iter().map(String::from).collect::<Vec<_>>(),
+            )
+            .await
+            .unwrap();
+            assert!(
+                ok == expected && msg.contains(needle),
+                "Expected {needle}: {msg}"
+            );
         }
     }
 }

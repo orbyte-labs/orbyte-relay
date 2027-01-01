@@ -6,6 +6,9 @@ The Tauri window runs React and TypeScript. Rust owns the project picker, creden
 | --- | --- |
 | src/main.tsx | Project and thread navigation, task lifecycle, file inspector and keyboard commands |
 | src/components.tsx | Model configuration, Markdown, diffs and decision dialogs |
+| schedule.rs | SQLite job claims, recurring sandbox checks and local report generation |
+| worktree.rs | Explicit Git worktree creation at HEAD |
+| runtime/*.cjs | In-container MCP stdio client and Chromium pipe automation |
 | host.rs | IPC commands, exclusive task lease, cancellation token and native picker |
 | storage.rs | SQLite snapshots with Windows DPAPI via vault.rs and interrupted-task recovery |
 | agent.rs | Context budget, context boundaries, multi-hunk replacements, review gates and observations |
