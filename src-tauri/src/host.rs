@@ -358,6 +358,130 @@ async fn tick(h: &Host) -> Result<()> {
  }.await;
     schedule::finish(&h.db.lock().unwrap(), job, &nonce, outcome)
 }
+const ENABLED: &str = "background.enabled";
+fn lock_file(dir: &Path, name: &str) -> Result<std::fs::File> {
+    Ok(std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(name))?)
+}
+fn spawn_worker(dir: &Path) -> Result<()> {
+    if !dir.join(ENABLED).is_file() {
+        return Ok(());
+    }
+    let mut cmd = std::process::Command::new(std::env::current_exe()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000200);
+    }
+    use std::process::Stdio;
+    let mut child = cmd
+        .arg("--schedule-worker")
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+#[tauri::command]
+fn background_status(app: tauri::AppHandle) -> Reply<bool> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join(ENABLED).is_file())
+}
+#[tauri::command]
+fn set_background(app: tauri::AppHandle, enabled: bool) -> Reply<()> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let marker = dir.join(ENABLED);
+    if enabled {
+        std::fs::File::create(&marker).map_err(|e| e.to_string())?;
+        if let Err(e) = spawn_worker(&dir) {
+            let _ = std::fs::remove_file(marker);
+            return Err(err(e));
+        }
+    } else if marker.exists() {
+        std::fs::remove_file(marker).map_err(|e| e.to_string())?
+    }
+    Ok(())
+}
+pub fn background() -> Result<()> {
+    #[cfg(windows)]
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("Missing local data"))?,
+    )
+    .join("labs.orbyte.relay");
+    #[cfg(target_os = "macos")]
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("Missing home"))?,
+    )
+    .join("Library/Application Support/labs.orbyte.relay");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let dir = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|v| std::path::PathBuf::from(v).join(".local/share"))
+        })
+        .ok_or_else(|| anyhow::anyhow!("Missing local data"))?
+        .join("labs.orbyte.relay");
+    ensure!(
+        dir.file_name().is_some_and(|s| s == "labs.orbyte.relay"),
+        "Invalid worker directory"
+    );
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?
+        .block_on(worker(&dir))
+}
+async fn worker(dir: &Path) -> Result<()> {
+    let enabled = dir.join(ENABLED);
+    if !enabled.is_file() {
+        return Ok(());
+    }
+    let lock = lock_file(dir, "worker.lock")?;
+    if let Err(e) = lock.try_lock() {
+        match e {
+            std::fs::TryLockError::WouldBlock => return Ok(()),
+            _ => return Err(e.into()),
+        }
+    }
+    let desktop = lock_file(dir, "desktop.lock")?;
+    let db = Connection::open_with_flags(
+        dir.join("relay.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    db.execute_batch(
+        "PRAGMA secure_delete=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;",
+    )?;
+    let h = Host {
+        db: Mutex::new(db),
+        active: Mutex::new(HashMap::new()),
+    };
+    while enabled.is_file() {
+        if desktop.try_lock().is_ok() {
+            desktop.unlock()?;
+            if !enabled.is_file() {
+                break;
+            }
+            let _ = tick(&h).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(if cfg!(test) {
+            50
+        } else {
+            5000
+        }))
+        .await;
+    }
+    Ok(())
+}
+
 pub fn launch() {
     tauri::Builder::default()
         .setup(|app| {
@@ -369,6 +493,12 @@ pub fn launch() {
                 db: Mutex::new(db),
                 active: Mutex::new(HashMap::new()),
             });
+            let desktop = lock_file(&dir, "desktop.lock")?;
+            desktop.lock_shared()?;
+            app.manage(desktop);
+            if spawn_worker(&dir).is_err() {
+                eprintln!("Could not start the schedule worker.")
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -388,6 +518,9 @@ pub fn launch() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            crate::remote::mcp_key,
+            background_status,
+            set_background,
             schedules,
             add_schedule,
             manage_schedule,
@@ -459,6 +592,65 @@ mod tests {
         )
         .unwrap();
         tick(&h).await.unwrap();
+        let jobs = schedule::list(&h.db.lock().unwrap(), &s.id).unwrap();
+        assert_eq!(jobs[0].status, "Passed");
+        assert!(jobs[0].result.contains("v24."));
+    }
+    #[tokio::test]
+    #[ignore = "requires pinned Docker images"]
+    async fn closed_desktop() {
+        let d = tempfile::tempdir().unwrap();
+        let db = storage::init(&d.path().join("relay.sqlite")).unwrap();
+        schedule::init(&db).unwrap();
+        let h = Host {
+            db: Mutex::new(db),
+            active: Mutex::new(HashMap::new()),
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/automation")
+            .canonicalize()
+            .unwrap();
+        let s = start(&h, root.display().to_string()).unwrap();
+        schedule::add(
+            &h.db.lock().unwrap(),
+            s.id.clone(),
+            schedule::Task::Check {
+                args: vec!["node".into(), "--version".into()],
+            },
+            0,
+            schedule::now(),
+        )
+        .unwrap();
+        use std::time::Duration;
+        let dir = d.path();
+        let desktop = lock_file(dir, "desktop.lock").unwrap();
+        desktop.lock_shared().unwrap();
+        let get = || {
+            schedule::list(&h.db.lock().unwrap(), &s.id)
+                .unwrap()
+                .remove(0)
+        };
+        worker(dir).await.unwrap();
+        std::fs::File::create(dir.join(ENABLED)).unwrap();
+        let path = dir.to_owned();
+        let handle = tokio::spawn(async move { worker(&path).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(get().last.is_none());
+        assert!(!handle.is_finished());
+        drop(desktop);
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while get().status != "Passed" {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap();
+        std::fs::remove_file(dir.join(ENABLED)).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         let jobs = schedule::list(&h.db.lock().unwrap(), &s.id).unwrap();
         assert_eq!(jobs[0].status, "Passed");
         assert!(jobs[0].result.contains("v24."));

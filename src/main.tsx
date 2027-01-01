@@ -662,6 +662,7 @@ function App() {
                             "read",
                             "search",
                             "command",
+                            "remote",
                             "error",
                           ].includes(e.kind) && (
                             <button
@@ -1281,14 +1282,17 @@ function App() {
               ) : (
                 <>
                   <p>
-                    Each command runs in a fresh offline copy of your project.
+                    Local commands use an offline snapshot. Remote tools require
+                    separate approval.
                   </p>
                   <button disabled={busy} onClick={() => suggest("/run ")}>
                     <Terminal />
                     Enter command
                   </button>
                   {s.events
-                    .filter((e) => e.kind.includes("command"))
+                    .filter(
+                      (e) => e.kind.includes("command") || e.kind === "remote",
+                    )
                     .map((e, i) => (
                       <RecordView e={e} key={i} />
                     ))}

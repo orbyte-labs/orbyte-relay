@@ -63,9 +63,18 @@ export function Automation({
     [args, params] = useState("{}"),
     [page, url] = useState("index.html"),
     [steps, script] = useState(demo);
+  const [online, connect] = useState(false),
+    [site, visit] = useState("https://example.com/"),
+    [endpoint, server] = useState("https://learn.microsoft.com/api/mcp"),
+    [token, key] = useState(""),
+    [background, enable] = useState(false);
+  const address = tab === "Browser" ? site : endpoint;
   const active = isTauri() && !!id;
   const reload = async () => {
-    if (active) list(await invoke<Job[]>("schedules", { id }));
+    if (active) {
+      list(await invoke<Job[]>("schedules", { id }));
+      enable(await invoke<boolean>("background_status"));
+    }
   };
   useEffect(() => {
     if (!active) return;
@@ -128,6 +137,28 @@ export function Automation({
           result = ["mcp", entry, "call", tool.trim(), JSON.stringify(data)];
         } else result = ["mcp", entry, "list"];
       }
+      if (online) {
+        if (schedule) throw Error("Online tools need interactive approval.");
+        let target: URL;
+        try {
+          target = new URL(address);
+        } catch {
+          throw Error("Enter a public HTTPS URL.");
+        }
+        if (
+          target.protocol !== "https:" ||
+          target.username ||
+          target.password ||
+          target.port ||
+          target.hash ||
+          (tab === "MCP" && target.search)
+        )
+          throw Error(
+            "Use HTTPS without credentials, custom ports, MCP queries or fragments.",
+          );
+        result[0] = tab === "Browser" ? "live-browser" : "remote-mcp";
+        result[1] = target.href;
+      }
       if (result.some((a) => !a || a.length > 2048))
         throw Error(
           "Provide an entry and keep each argument within 2,048 characters.",
@@ -154,6 +185,9 @@ export function Automation({
                 key={t}
                 aria-pressed={t === tab}
                 onClick={() => {
+                  if (online && tab === "Browser") script(demo);
+                  connect(false);
+                  key("");
                   set(t);
                   fail("");
                   notify("");
@@ -175,6 +209,26 @@ export function Automation({
         )}
         {tab === "Schedules" ? (
           <>
+            <label className="consent">
+              <input
+                type="checkbox"
+                checked={background}
+                disabled={!active || busy}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  void attempt(async () => {
+                    await invoke("set_background", { enabled });
+                    enable(enabled);
+                  });
+                }}
+              />
+              Run schedules after closing Relay
+            </label>
+            <p>
+              Applies to all projects. A local worker runs until you sign out or
+              turn this off. Open Relay once after restarting. Running jobs may
+              finish.
+            </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -266,8 +320,8 @@ export function Automation({
                 </label>
               </div>
               <p>
-                Runs while Relay is open. Missed runs coalesce on startup. The
-                latest report stays on this device.
+                Missed runs coalesce on startup. The latest report stays on this
+                device.
               </p>
               <label className="consent">
                 <input
@@ -392,17 +446,123 @@ export function Automation({
           </>
         ) : (
           <>
+            <nav>
+              {[false, true].map((value) => (
+                <button
+                  key={String(value)}
+                  aria-pressed={online === value}
+                  onClick={() => {
+                    if (value === online) return;
+                    connect(value);
+                    key("");
+                    fail("");
+                    notify("");
+                    if (tab === "Browser")
+                      script(
+                        value
+                          ? [["expect", "p", "documentation examples"]]
+                          : demo,
+                      );
+                  }}
+                >
+                  {value
+                    ? tab === "MCP"
+                      ? "Remote HTTPS"
+                      : "Live website"
+                    : tab === "MCP"
+                      ? "Local stdio"
+                      : "Project page"}
+                </button>
+              ))}
+            </nav>
+            {online && (
+              <>
+                <label>
+                  {tab === "MCP" ? "Server URL" : "Page URL"}
+                  <input
+                    type="url"
+                    value={address}
+                    onChange={(e) => {
+                      key("");
+                      notify("");
+                      (tab === "MCP" ? server : visit)(e.target.value);
+                    }}
+                  />
+                </label>
+                <p>
+                  Public HTTPS only. Turn off Local only and enable sandbox
+                  requests. Review every request before sending. Use test data
+                  only. URLs, arguments and results appear in history.
+                </p>
+                {tab === "MCP" ? (
+                  <>
+                    <label>
+                      Bearer token (optional)
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        disabled={!active || busy}
+                        value={token}
+                        onChange={(e) => key(e.target.value)}
+                      />
+                    </label>
+                    <footer>
+                      {[false, true].map((save) => (
+                        <button
+                          key={String(save)}
+                          disabled={!active || busy || (save && !token)}
+                          onClick={() =>
+                            attempt(async () => {
+                              await invoke("mcp_key", {
+                                endpoint,
+                                token: save ? token : null,
+                              });
+                              key("");
+                              notify(
+                                save
+                                  ? "Saved in the system credential store for this URL."
+                                  : "Removed token for this URL.",
+                              );
+                            })
+                          }
+                        >
+                          {save ? "Save token" : "Remove token"}
+                        </button>
+                      ))}
+                    </footer>
+                    <p>
+                      Leave the tool blank to discover tools. Calls use the
+                      saved token for this exact URL and can change remote data.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Fresh Chromium session. Only GET requests to the same origin
+                    are allowed. Redirects, sign-in and external assets are
+                    blocked. Install Browser under Settings → Sandbox.
+                  </p>
+                )}
+              </>
+            )}
             {tab === "MCP" ? (
               <>
-                <p>
-                  Run a project Node MCP server over stdio in an offline
-                  container. Leave the tool blank to discover tools. Each call
-                  starts a fresh server.
-                </p>
-                <label>
-                  Server entry
-                  <input value={entry} onChange={(e) => file(e.target.value)} />
-                </label>
+                {!online && (
+                  <>
+                    {" "}
+                    <p>
+                      Run a project Node MCP server over stdio in an offline
+                      container. Leave the tool blank to discover tools. Each
+                      call starts a fresh server.
+                    </p>
+                    <label>
+                      Server entry
+                      <input
+                        value={entry}
+                        onChange={(e) => file(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}{" "}
                 <label>
                   Tool name
                   <input
@@ -423,15 +583,23 @@ export function Automation({
               </>
             ) : (
               <>
-                <p>
-                  Test a static page in disposable Chromium. Steps accept click
-                  or wait with a CSS selector, and fill or expect with a
-                  selector and value.
-                </p>
-                <label>
-                  HTML entry
-                  <input value={page} onChange={(e) => url(e.target.value)} />
-                </label>
+                {!online && (
+                  <>
+                    {" "}
+                    <p>
+                      Test a static page in disposable Chromium. Steps accept
+                      click or wait with a CSS selector, and fill or expect with
+                      a selector and value.
+                    </p>
+                    <label>
+                      HTML entry
+                      <input
+                        value={page}
+                        onChange={(e) => url(e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}{" "}
                 <div className="steps">
                   <strong>Steps</strong>
                   {steps.map(([op, selector, text], index) => {
@@ -500,13 +668,17 @@ export function Automation({
                 </div>
               </>
             )}
-            <p>
-              Try examples/automation. Install{" "}
-              {tab === "MCP" ? "Node" : "Browser"} under Settings → Sandbox.
-              Only use test data. Arguments and results appear in history.
-            </p>
+            {!online && (
+              <p>
+                Try examples/automation. Install{" "}
+                {tab === "MCP" ? "Node" : "Browser"} under Settings → Sandbox.
+                Only use test data. Arguments and results appear in history.
+              </p>
+            )}
             <footer>
-              <button onClick={() => build(true)}>Use in schedule</button>
+              {!online && (
+                <button onClick={() => build(true)}>Use in schedule</button>
+              )}
               <button className="primary" onClick={() => build(false)}>
                 Add to composer
               </button>

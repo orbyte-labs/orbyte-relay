@@ -17,9 +17,13 @@ Import it in Skills and review the plain text. Inserting replaces the draft and 
 
 Built-in prompts live in main.tsx. New native actions require a strict serde schema, explicit policy including Plan behavior, a human-readable review, rejection and cancellation tests, and a bounded observation.
 
+## MCP over HTTPS
+
+The native client implements [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) POST requests, JSON and SSE responses, session IDs, version negotiation and best-effort session deletion. Each operation initializes a new session. Discovery is capped at eight pages and 128 tools. There is no OAuth flow, resumable stream, resource subscription or server-initiated client execution. See [security boundaries](SECURITY_MODEL.md).
+
 ## MCP stdio
 
-The Node runner implements [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), the initialized notification, paginated tool discovery and explicit calls. A call starts a fresh connection and requires the name to appear in that connection’s tool list. Text and structured results are observations. Client callbacks, remote transports, client credentials, persistent state and external package installation are unavailable.
+The Node runner implements [MCP initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), the initialized notification, paginated tool discovery and explicit calls. A call starts a fresh connection and requires the name to appear in that connection’s tool list. Text and structured results are observations. This local runner has no client callbacks, client credentials, persistent state or external package installation.
 
 Provide a project-relative .cjs, .mjs or .js server with dependencies bundled in the snapshot. Use the Automations dialog or send the following commands individually.
 

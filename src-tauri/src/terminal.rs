@@ -108,7 +108,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
         .map(|x| x.1)
         .context("Choose node, npm, python, git, cargo, go, mcp or browser")
 }
-fn docker() -> Result<Command> {
+pub(crate) fn docker() -> Result<Command> {
     let mut cmd =
         Command::new(executable("docker").context("Docker is required. No host command was run.")?);
     cmd.env_clear().current_dir(std::env::temp_dir());
@@ -301,7 +301,7 @@ pub fn snapshot(root: &Path, overlay: &Overlay, git: bool) -> Result<Snapshot> {
     })
 }
 
-struct Cleanup(String);
+pub(crate) struct Cleanup(pub(crate) String);
 impl Drop for Cleanup {
     fn drop(&mut self) {
         let name = self.0.clone();
@@ -335,7 +335,7 @@ async fn capture(mut reader: impl tokio::io::AsyncRead + Unpin) -> std::io::Resu
     }
     Ok(text)
 }
-const FLAGS: &[&str] = &[
+pub(crate) const FLAGS: &[&str] = &[
     "create",
     "--pull=never",
     "--network=none",

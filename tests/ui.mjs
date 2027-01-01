@@ -97,6 +97,30 @@ try {
     /calculate/,
   );
   await page.locator(".composer textarea").fill("");
+  await button("Automations").click();
+  await button("Browser").click();
+  await button("Live website").click();
+  assert.equal(await button("Use in schedule").count(), 0);
+  await page.getByLabel("Page URL").fill("http://example.com/");
+  await button("Add to composer").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByLabel("Page URL").fill("https://example.com/");
+  await button("Add to composer").click();
+  assert.match(
+    await page.locator(".composer textarea").inputValue(),
+    /live-browser/,
+  );
+  await page.locator(".composer textarea").fill("");
+  await button("Automations").click();
+  await button("MCP").click();
+  await button("Remote HTTPS").click();
+  assert(await button("Save token").isDisabled());
+  await button("Add to composer").click();
+  assert.match(
+    await page.locator(".composer textarea").inputValue(),
+    /remote-mcp/,
+  );
+  await page.locator(".composer textarea").fill("");
   await button("Models").click();
   await page.getByText("Relay settings").waitFor();
   await page.locator("input[type=checkbox]").first().uncheck();
@@ -148,7 +172,8 @@ try {
       model: "test",
       local: true,
     };
-    let jobs = [];
+    let jobs = [],
+      background = false;
     window.isTauri = true;
     window.__TAURI_INTERNALS__ = {
       metadata: {
@@ -159,6 +184,11 @@ try {
         if (cmd === "session" && p.id === "demo") return thread;
         if (cmd === "history") return [thread];
         if (cmd === "inspect") return { name: "demo", root: "demo", files: [] };
+        if (cmd === "background_status") return background;
+        if (cmd === "set_background") {
+          background = p.enabled;
+          return;
+        }
         if (cmd === "schedules") return structuredClone(jobs);
         if (cmd === "add_schedule" && p.id === "demo") {
           jobs = [{ ...p, id: "job", enabled: true, status: "Scheduled" }];
@@ -180,7 +210,10 @@ try {
   await native.getByRole("button", { name: "Code", exact: true }).waitFor();
   await clickNative("Automations");
   await native.getByLabel("Repeat").selectOption("900");
-  await native.getByRole("checkbox").check();
+  const worker = native.getByLabel("Run schedules after closing Relay");
+  await worker.check();
+  await worker.uncheck();
+  await native.locator("form").getByRole("checkbox").check();
   await clickNative("Schedule");
   await clickNative("Pause");
   await clickNative("Resume");

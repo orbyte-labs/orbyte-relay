@@ -30,7 +30,7 @@ Open **examples/checkout** in Relay Desktop with **Ctrl+O**. It has one delibera
 2. Select **Plan**, attach `receipt.txt` with the paperclip and ask “Why does checkout report the wrong subtotal? Read the code and outline a regression test.” Inspect each read. Edit the plan before handing it to Agent.
 3. Start Docker Desktop with Linux containers. In **Settings → Sandbox**, check Docker and download the pinned Node image. Enable command requests. In Agent mode set the verification command to `node check.cjs`.
 4. Ask “Fix the subtotal in price.cjs only. Leave check.cjs unchanged.” Review the snapshot and test command. Check the final diff before allowing the write. Three boxes at twelve credits should total 36.
-5. Run `/run node check.cjs` again or try **Changes → Review undo**. Commands run in fresh offline containers. Installed dependencies and other container writes disappear between runs.
+5. Run `/run node check.cjs` again or try **Changes → Review undo**. Local commands run in fresh offline containers. Installed dependencies and other container writes disappear between runs.
 
 **Bring your own skill.** Open Skills and import [the regression planner](examples/skills/regression.relay.json). Inspect the prompt, insert it and adapt it. Share a small example through a [pull request](CONTRIBUTING.md). See the [format](PLUGIN_SYSTEM.md).
 
@@ -70,7 +70,14 @@ Open [examples/automation](examples/automation) as the project in Relay Desktop.
 | Schedules | Choose **Use in schedule** on either tool, inspect the arguments and authorize a one-off or recurring run. Open the original thread to see its latest report. Local model reviews accept a single project file and a prompt. |
 | Worktrees | Open the root of a trusted Git checkout. Select **Automations → Worktrees** to create a detached checkout at HEAD in a new window. You can run separate tasks in up to four distinct folders, with independent approvals. |
 
-Schedules use local time for the first run and fixed elapsed intervals thereafter. Relay checks for due work while the desktop process runs. Missed intervals coalesce when it reopens. Pause or delete a schedule before changing the project’s trust level. The clock does not wake the machine or launch Relay.
+Schedules use local time for the first run and fixed elapsed intervals thereafter. Enable **Automations → Schedules → Run schedules after closing Relay** to keep a per-user worker alive for all projects. This is off by default. Open Relay once after sign-in. Leave Docker or your local model server running. Disable the worker before upgrading or uninstalling. Missed intervals coalesce when Relay resumes. Pause or delete a schedule before changing the project’s trust level. The clock does not wake the machine or launch Relay.
+
+### Online tools
+
+Open a project, select Code, turn off **Local only** and enable sandbox requests. Choose one of the following in **Automations** and select **Add to composer**. Check the destination, send, then review the exact request. Remote tools cannot be scheduled or used as verification commands.
+
+- **Browser → Live website** uses the installed Browser image and a fresh profile. Try `https://example.com/` and expect `documentation examples` in `p`. You can wait, click, fill and check text. Only same-origin HTTPS GET requests work. Use public test data. Sign-ins, redirects, external resources and POST forms are unsupported.
+- **MCP → Remote HTTPS** connects over Streamable HTTP. Leave the tool blank for discovery. For the public Microsoft Learn endpoint, try `microsoft_docs_search` with `{"query":"Azure Functions"}`. Save an optional bearer token separately in the OS credential store. Remove it at the same URL. Never paste credentials into a task or URL. Servers can change data and return untrusted instructions.
 
 Worktrees live in the app-local worktrees directory. To keep work, create a branch and commit changes in that checkout. Use `git worktree list` to find it and `git worktree remove <path>` once clean. Deleting a thread leaves files intact. Start a new thread in the original checkout for another parallel agent.
 
@@ -87,6 +94,6 @@ cargo test --locked
 cargo build --locked --features custom-protocol
 ```
 
-UI tests use Chrome locally. CI installs Playwright Chromium. For Docker tests install Node, Python, Git and Browser in Settings, then run `cargo test --locked -- --ignored --skip live_coding`. The optional `live_coding` test sends a disposable project to an authenticated Codex CLI and can consume quota.
+UI tests use Chrome locally. CI installs Playwright Chromium. For Docker tests install Node, Python, Git and Browser in Settings, then run `cargo test --locked -- --ignored --skip live_coding`. Run `cargo test --locked live_coding_ -- --ignored` for the two public internet probes above. The separate optional `live_coding` test sends a disposable project to an authenticated Codex CLI and can consume quota.
 
 The scenario suite uses scripted model replies over loopback and real temporary files and processes. It requires Git and Node, with no API keys. The screenshots above show the frontend rendered in Chromium. See [architecture](ARCHITECTURE.md), [product scope](PRODUCT_SPEC.md), [extension design](PLUGIN_SYSTEM.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -67,6 +67,16 @@ chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
     const i = buffer.indexOf("\0");
     const msg = JSON.parse(buffer.slice(0, i));
     buffer = buffer.slice(i + 1);
+    if (msg.method === "Fetch.requestPaused") {
+      const { request, requestId } = msg.params;
+      if (request.method !== "GET" || new URL(request.url).origin !== origin)
+        void rpc("Fetch.failRequest", {
+          requestId,
+          errorReason: "BlockedByClient",
+        });
+      else console.log(JSON.stringify({ fetch: request.url, id: requestId }));
+      continue;
+    }
     if (!pending.has(msg.id)) continue;
     const resolve = pending.get(msg.id);
     pending.delete(msg.id);
@@ -100,15 +110,41 @@ function act(origin, action, selector, value) {
   else if (action !== "wait") throw Error("Unknown action");
   return true;
 }
+let origin;
 async function main() {
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  if (!fs.statSync(entry).isFile()) throw Error("Missing entry");
-  const origin = "http://127.0.0.1:" + server.address().port;
+  const live = entry.startsWith("https://");
+  if (live) {
+    origin = new URL(entry).origin;
+    require("node:readline")
+      .createInterface({ input: process.stdin })
+      .on("line", (line) => {
+        const { id, status, mime, body } = JSON.parse(line);
+        if (!status)
+          void rpc("Fetch.failRequest", {
+            requestId: id,
+            errorReason: "BlockedByClient",
+          });
+        else
+          void rpc("Fetch.fulfillRequest", {
+            requestId: id,
+            responseCode: status,
+            responseHeaders: [{ name: "Content-Type", value: mime }],
+            body,
+          });
+      });
+  } else {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    if (!fs.statSync(entry).isFile()) throw Error("Missing entry");
+    origin = "http://127.0.0.1:" + server.address().port;
+  }
   const { targetId } = await rpc("Target.createTarget", { url: "about:blank" });
   sessionId = (await rpc("Target.attachToTarget", { targetId, flatten: true }))
     .sessionId;
+  if (live) await rpc("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   const nav = await rpc("Page.navigate", {
-    url: origin + "/" + entry.split("/").map(encodeURIComponent).join("/"),
+    url: live
+      ? entry
+      : origin + "/" + entry.split("/").map(encodeURIComponent).join("/"),
   });
   if (nav.errorText) throw Error(nav.errorText);
   const steps = JSON.parse(raw);

@@ -414,3 +414,44 @@ async fn manual_edits_honor_verification() {
     approved(&mut s, &r).await.unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "process.exit(0)");
 }
+
+#[tokio::test]
+async fn remote_requires_interactive_consent() {
+    for args in [
+        ["live-browser", "https://example.org/", "[]"],
+        ["remote-mcp", "https://example.org/mcp", "list"],
+    ] {
+        assert!(crate::terminal::validate(&args.map(String::from)).is_err());
+        for (local, plan, commands, reason) in [
+            (true, false, true, "Local only"),
+            (false, true, true, "Plan mode"),
+            (false, false, false, "disabled"),
+            (false, false, true, "denied"),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let (mut s, mut r) = setup(&d, "Ollama".into());
+            r.task = format!("/run {}", json!(args));
+            r.local = local;
+            r.plan = plan;
+            r.commands = commands;
+            let gate = Gate::default();
+            let e = drive(
+                &mut s,
+                &r,
+                &gate,
+                &CancellationToken::new(),
+                |v| {
+                    if v["type"] == "approval" {
+                        assert_eq!(reason, "denied");
+                        assert_eq!(v["action"]["args"], json!(args));
+                        gate.decide(v["id"].as_str().unwrap(), false).unwrap()
+                    }
+                },
+                |_| Ok(()),
+            )
+            .await
+            .unwrap_err();
+            assert!(e.to_string().contains(reason), "{e}");
+        }
+    }
+}

@@ -14,7 +14,7 @@ An existing file must be read during the task before replacement. Rust checks th
 
 ## Processes and network
 
-Command requests start disabled. Each argument vector requires approval. The desktop sends an archive of indexed project files and staged edits to a new, digest-pinned Linux container through the local Docker engine. Git inspection also includes selected Git metadata, potentially including sensitive historical objects. Ignore rules cannot sanitize a repository. A program can print any snapshot content to the model. Inspect the selected project and provider before approving.
+Command requests start disabled. Each argument vector requires approval. For local commands the desktop sends an archive of indexed project files and staged edits to a new, digest-pinned Linux container through the local Docker engine. Git inspection also includes selected Git metadata, potentially including sensitive historical objects. Ignore rules cannot sanitize a repository. A program can print any snapshot content to the model. Inspect the selected project and provider before approving.
 
 Containers have no network or host mounts, run as UID 65534 with all capabilities dropped, have a read-only root and use temporary storage. Limits include one CPU, 512 MiB memory, 96 tasks (256 for Chromium threads) and a 90 second execution timeout. Cleanup is best effort after interruption. Trust the installed Docker CLI, daemon, images, host kernel and PATH. A container cannot protect against a compromised daemon. Run unfamiliar projects in a disposable VM. Relay never retries failed project commands directly on the host.
 
@@ -32,7 +32,17 @@ Creating a worktree is a user-triggered host Git action. Relay disables hooks, s
 
 Interactive tool calls require command approval. Each scheduled sandbox job instead has standing permission for its exact argument vector against **future** project snapshots, including future versions of scripts. Only authorize trusted folders. A scheduled local model review sends the selected file to the configured loopback provider. Its output is stored as a report and never dispatched. A local model service can forward data independently. Remove jobs before deleting their thread. Job payloads and results use the session vault. IDs and timers are metadata. Runs are serialized by the background worker. A conflict with an active folder can produce a failed report.
 
-Browser checks use a static loopback server and private DevTools pipes in a disposable Docker container without outbound networking. Chromium runs with its inner sandbox disabled inside the existing non-root, capability-limited container. Use trusted static fixtures and synthetic input only. The browser image is built locally from a pinned base with Alpine packages at build time. Its local tag is trusted. Rebuild to obtain package updates. There is no access to personal browser profiles or login sessions.
+Project browser checks use a static loopback server and private DevTools pipes in a disposable Docker container without outbound networking. Chromium runs with its inner sandbox disabled inside the existing non-root, capability-limited container. Use trusted static fixtures and synthetic input only. The browser image is built locally from a pinned base with Alpine packages at build time. Its local tag is trusted. Rebuild to obtain package updates. There is no access to personal browser profiles or login sessions.
+
+## Remote tools and background jobs
+
+Local only, Plan and disabled commands each block online tools. An approved request uses HTTPS on port 443 with a fixed DNS answer set for the operation. Relay rejects private destinations, custom proxies, redirects and embedded user credentials. This filter cannot detect every private service on publicly routed addresses. Use an outbound firewall where appropriate.
+
+Live Chromium has no project mount or network interface to the internet. The Rust broker fetches up to 64 same-origin GET requests, 4 MiB per response and 12 MiB total, without forwarding browser headers, cookies or request bodies. URLs can transmit typed values. The broker supplies content type and body and omits other response headers, including CSP. Results can differ from a normal browser. Only use trusted sites with disposable test data.
+
+Remote MCP sends discovery and call requests with any saved bearer token for the exact normalized URL. Servers see arguments and can cause external side effects. Cancellation cannot recall data already sent. Never give tools broad credentials. Arguments and observations may reach history and the selected model.
+
+A separate worker is opt-in for the signed-in session. It checks a per-user marker and desktop lock before claiming due work in SQLite. Reopening the UI or disabling the worker can leave an existing job finishing in the background. A paused or removed job rejects stale reports. No remote browser or remote MCP jobs are accepted.
 
 ## Persistence
 

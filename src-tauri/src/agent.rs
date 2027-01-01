@@ -120,6 +120,7 @@ struct Workspace {
     staged: terminal::Overlay,
     original: std::collections::BTreeMap<String, Option<String>>,
     proof: Option<String>,
+    remote_allowed: bool,
     preview: bool,
 }
 impl Workspace {
@@ -316,6 +317,31 @@ async fn execute(
                 commands,
                 "Sandbox requests are disabled. Enable them in Settings."
             );
+            if matches!(
+                args.first().map(String::as_str),
+                Some("live-browser" | "remote-mcp")
+            ) {
+                ensure!(
+                    space.remote_allowed,
+                    "Turn off Local only in Settings to use remote tools"
+                );
+                let url = crate::net::validate(args)?;
+                let notice = if args[0] == "remote-mcp" {
+                    "Send to this server with its saved token if present. Calling tools can change remote data."
+                } else {
+                    "Allow same-origin HTTPS GET requests. The site may receive entered values. Use only public test data."
+                };
+                gate.ask(&a, Some(&format!("{url}\n{notice}")), send)
+                    .await?;
+                send(json!({"type":"phase","text":"Running approved remote request"}));
+                let output = tokio::time::timeout(
+                    std::time::Duration::from_secs(90),
+                    crate::net::run(&url, args),
+                )
+                .await??;
+                event(s, "remote", &serde_json::to_string(args)?, Some(output));
+                return Ok(());
+            }
             let image = terminal::validate(args)?;
             let git = args[0] == "git" && args.get(1).is_some_and(|v| v != "--version");
             let snap = terminal::snapshot(&root, &space.staged, git)?;
@@ -399,7 +425,7 @@ async fn verify(
     if !r.verify.trim().is_empty() {
         let args: Vec<String> = r.verify.split_whitespace().map(str::to_owned).collect();
         ensure!(
-            !args.is_empty() && args[0] != "git",
+            !args.is_empty() && !matches!(args[0].as_str(), "git" | "remote-mcp" | "live-browser"),
             "Choose a test command for verification"
         );
         let check = Action::Run { args };
@@ -422,6 +448,7 @@ pub async fn drive(
 ) -> Result<()> {
     crate::attachments::validate(&r.attachments, &r.provider)?;
     let mut space = Workspace {
+        remote_allowed: !r.local,
         preview: r.preview,
         ..Default::default()
     };
@@ -607,7 +634,7 @@ pub async fn drive(
             .map(|e| json!({"kind":e.kind,"text":clip(&redact(&e.text),400)}))
             .collect();
         let context =
-            json!({"recent_milestones":if omitted>0{summary}else{vec![]},"available_actions":available,"project":header,"history":history,"current_task":redact(task),"staging":r.preview,"sandbox_enabled":r.commands,"mode":if r.plan {"Plan only. Read files as needed. Return a plan. No commands or writes."} else {"Code"}}).to_string();
+            json!({"recent_milestones":if omitted>0{summary}else{vec![]},"available_actions":available,"project":header,"history":history,"current_task":redact(task),"staging":r.preview,"sandbox_enabled":r.commands,"remote_tools":!r.local&&r.commands,"mode":if r.plan {"Plan only. Read files as needed. Return a plan. No commands or writes."} else {"Code"}}).to_string();
         let generation = tokio::select! {biased; _=cancel.cancelled()=>bail!("Cancelled"),result=model::generate(&r.provider,r.local,&r.model,&context,&r.attachments,|t|send(json!({"type":"delta","text":t})))=>result?};
         gate.pause.checkpoint(cancel, &send).await?;
         r.limits.charge(&mut spent, generation.usage.as_ref())?;

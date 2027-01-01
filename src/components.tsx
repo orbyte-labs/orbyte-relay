@@ -154,8 +154,9 @@ export function Settings({
             />
           </label>
           <p>
-            Restrict Relay to loopback model servers. Choose a trusted local
-            model and server. They may have their own cloud features.
+            Block remote tools and restrict Relay to loopback model servers.
+            Choose a trusted local model and server. They may have their own
+            cloud features.
           </p>
           <div className="fields">
             <label>
@@ -256,8 +257,9 @@ export function Settings({
             />
           </label>
           <p>
-            Each command requires review. No direct shell access. Enable this
-            again after changing threads.
+            Each command, including live browser and remote MCP requests,
+            requires review. No direct shell access. Enable this again after
+            changing threads.
           </p>
           <Runtimes />
         </>
@@ -394,12 +396,22 @@ export function Review({
       }
       close={() => answer(false)}
     >
-      <h3>{a.path || a.query || "Run in the offline sandbox"}</h3>
+      <h3>
+        {a.path ||
+          a.query ||
+          (a.args?.[0] === "remote-mcp"
+            ? "Connect to remote MCP"
+            : a.args?.[0] === "live-browser"
+              ? "Browse a live website"
+              : "Run in the offline sandbox")}
+      </h3>
       {a.tool === "run" ? (
         <>
           <p className="warning">
-            <TriangleAlert /> The program can read this snapshot. Its output may
-            contain sensitive data. It cannot change the host checkout.
+            <TriangleAlert />{" "}
+            {["live-browser", "remote-mcp"].includes(a.args?.[0] ?? "")
+              ? "Check the destination and all arguments. This sends data outside Relay."
+              : "The program can read this snapshot. Its output may contain sensitive data. It cannot change the host checkout."}
           </p>
           <pre>{JSON.stringify(a.args, null, 2)}</pre>
           <pre>{r.before}</pre>

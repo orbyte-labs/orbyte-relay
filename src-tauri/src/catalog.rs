@@ -39,7 +39,7 @@ const TOOLS: [Tool; 6] = [
     },
     Tool {
         name: "run",
-        description: "Run approved argv offline. MCP stdio: mcp server.cjs list OR mcp server.cjs call NAME JSON_OBJECT. Chromium: browser index.html JSON_ARRAY_OF_STEPS. Each step is [click|wait, CSS] or [fill|expect, CSS, text]. Encode JSON as an argument string.",
+        description: "Run approved argv. When remote_tools enabled, use remote-mcp or live-browser with a public HTTPS URL instead of a file. MCP stdio: mcp server.cjs list OR mcp server.cjs call NAME JSON_OBJECT. Chromium: browser index.html JSON_ARRAY_OF_STEPS. Each step is [click|wait, CSS] or [fill|expect, CSS, text]. Encode JSON as an argument string.",
         fields: &["args"],
         scope: "sandbox",
     },
