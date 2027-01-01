@@ -1029,3 +1029,50 @@ section {
   font: inherit;
   line-height: 1.5;
 }
+
+.budgets label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0;
+  gap: 12px;
+}
+.budgets input {
+  width: 132px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--side);
+}
+.budgets input:disabled {
+  opacity: 0.55;
+}
+.checkpoint .forkpoint {
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+  padding: 3px 6px;
+}
+.checkpoint:hover .forkpoint,
+.checkpoint:focus-within .forkpoint {
+  opacity: 1;
+}
+.forkpoint svg {
+  width: 13px;
+}
+
+.codeedit {
+  width: 100%;
+  height: 45vh;
+  padding: 14px;
+  tab-size: 2;
+  resize: vertical;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  white-space: pre;
+  overflow: auto;
+}

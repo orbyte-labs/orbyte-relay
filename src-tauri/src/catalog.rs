@@ -6,7 +6,7 @@ pub struct Tool {
     pub fields: &'static [&'static str],
     pub scope: &'static str,
 }
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 6] = [
     Tool {
         name: "read",
         description: "Read UTF-8 project file, relative path",
@@ -32,6 +32,12 @@ const TOOLS: [Tool; 5] = [
         scope: "change",
     },
     Tool {
+        name:"patch",
+        description:"Replace multiple unique nonoverlapping substrings in a previously read file. Use the original text for each match.",
+        fields:&["path","hunks"],
+        scope:"change",
+    },
+    Tool {
         name: "run",
         description: "Run approved argument vector on offline snapshot",
         fields: &["args"],
@@ -49,7 +55,7 @@ pub fn available(plan: bool, commands: bool) -> impl Iterator<Item = &'static To
 pub fn schemas(anthropic: bool, plan: bool, commands: bool) -> Vec<Value> {
     available(plan,commands).map(|t|{
  let mut properties=json!({});
- for f in t.fields{properties[f]=if *f=="args"{json!({"type":"array","items":{"type":"string"}})}else{json!({"type":"string"})};}
+ for f in t.fields{properties[f]=if *f=="hunks"{json!({"type":"array","items":{"type":"object","properties":{"find":{"type":"string"},"replacement":{"type":"string"}},"required":["find","replacement"],"additionalProperties":false}})}else if *f=="args"{json!({"type":"array","items":{"type":"string"}})}else{json!({"type":"string"})};}
  let schema=json!({"type":"object","properties":properties,"required":t.fields,"additionalProperties":false});
  if anthropic{json!({"name":t.name,"description":t.description,"input_schema":schema})}
  else{json!({"type":"function","name":t.name,"description":t.description,"parameters":schema,"strict":true})}
@@ -60,7 +66,7 @@ mod tests {
     #[test]
     fn profiles() {
         assert_eq!(super::schemas(false, true, true).len(), 2);
-        assert_eq!(super::schemas(true, false, false).len(), 4);
-        assert_eq!(super::schemas(false, false, true)[4]["name"], "run");
+        assert_eq!(super::schemas(true, false, false).len(), 5);
+        assert_eq!(super::schemas(false, false, true)[5]["name"], "run");
     }
 }

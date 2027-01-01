@@ -56,6 +56,8 @@ fn setup(dir: &tempfile::TempDir, provider: String) -> (Session, Request) {
         status: "Running".into(),
     };
     let r = Request {
+        edit: None,
+        limits: Default::default(),
         provider,
         model: "mock".into(),
         local: true,
@@ -284,4 +286,131 @@ async fn failed_verification_discards_overlay() {
         "old"
     );
     assert!(!d.path().join("extra.js").exists());
+}
+
+async fn approved(s: &mut Session, r: &Request) -> anyhow::Result<()> {
+    let gate = Gate::default();
+    drive(
+        s,
+        r,
+        &gate,
+        &CancellationToken::new(),
+        |v| {
+            if v["type"] == "approval" {
+                gate.decide(v["id"].as_str().unwrap(), true).unwrap()
+            }
+        },
+        |_| Ok(()),
+    )
+    .await
+}
+#[tokio::test]
+async fn rewind_turn_checks_every_file() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut s, mut r) = setup(&d, "Ollama".into());
+    crate::agent::event(&mut s, "user", "Edit two files", None);
+    for path in ["a", "b"] {
+        fs::write(d.path().join(path), "after").unwrap();
+        crate::agent::event(
+            &mut s,
+            "write",
+            path,
+            Some(json!({"existing":true,"before":"original","after":"after"}).to_string()),
+        );
+    }
+    r.task = "/rewind".into();
+    crate::agent::event(&mut s, "user", &r.task, None);
+    fs::write(d.path().join("b"), "changed").unwrap();
+    assert!(approved(&mut s, &r).await.is_err());
+    assert_eq!(fs::read_to_string(d.path().join("a")).unwrap(), "after");
+    fs::write(d.path().join("b"), "after").unwrap();
+    approved(&mut s, &r).await.unwrap();
+    for path in ["a", "b"] {
+        assert_eq!(fs::read_to_string(d.path().join(path)).unwrap(), "original");
+    }
+}
+#[tokio::test]
+async fn editor_refuses_stale_and_plan() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut s, mut r) = setup(&d, "Ollama".into());
+    let file = d.path().join("file.txt");
+    r.task = "/edit".into();
+    r.edit = Some(crate::agent::ManualEdit {
+        path: "file.txt".into(),
+        before: "old".into(),
+        after: "new".into(),
+    });
+    fs::write(&file, "stale").unwrap();
+    assert!(approved(&mut s, &r).await.is_err());
+    fs::write(&file, "old").unwrap();
+    r.plan = true;
+    assert!(approved(&mut s, &r).await.is_err());
+    r.plan = false;
+    approved(&mut s, &r).await.unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "new");
+}
+#[tokio::test]
+async fn multi_hunk_approval_and_step_limit() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("price.js");
+    fs::write(&file, "one two three").unwrap();
+    for cap in [2, 3] {
+        let(mut s,mut r)=setup(&d,fixture(vec![
+ r#"{"tool":"read","path":"price.js"}"#,
+ r#"{"tool":"patch","path":"price.js","hunks":[{"find":"three","replacement":"3"},{"find":"one","replacement":"1"}]}"#,
+ "Done"] .into_iter().take(cap).collect()));
+        r.limits.steps = Some(cap as u32);
+        r.preview = true;
+        assert_eq!(approved(&mut s, &r).await.is_ok(), cap == 3);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            if cap == 3 { "1 two 3" } else { "one two three" }
+        );
+    }
+}
+#[tokio::test]
+async fn mid_batch_error_preserves_originals() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut s, mut r) = setup(
+        &d,
+        fixture(vec![
+            r#"{"tool":"write","path":"a","content":"new"}"#,
+            r#"{"tool":"read","path":"b"}"#,
+            r#"{"tool":"write","path":"b","content":"new"}"#,
+            "Done",
+        ]),
+    );
+    r.preview = true;
+    let file = d.path().join("b");
+    fs::write(&file, "original").unwrap();
+    let perms = file.metadata().unwrap().permissions();
+    let mut locked = perms.clone();
+    locked.set_readonly(true);
+    fs::set_permissions(&file, locked).unwrap();
+    let result = approved(&mut s, &r).await;
+    fs::set_permissions(&file, perms).unwrap();
+    assert!(result.unwrap_err().to_string().contains("rolled back"));
+    assert!(!d.path().join("a").exists());
+    assert_eq!(fs::read_to_string(file).unwrap(), "original");
+}
+
+#[tokio::test]
+#[ignore = "requires pinned Docker images"]
+async fn manual_edits_honor_verification() {
+    let d = tempfile::tempdir().unwrap();
+    let (mut s, mut r) = setup(&d, "Ollama".into());
+    let path = d.path().join("check.js");
+    fs::write(&path, "// old").unwrap();
+    r.task = "/edit".into();
+    r.verify = "node check.js".into();
+    r.edit = Some(crate::agent::ManualEdit {
+        path: "check.js".into(),
+        before: "// old".into(),
+        after: "process.exit(4)".into(),
+    });
+    assert!(approved(&mut s, &r).await.is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "// old");
+    r.edit.as_mut().unwrap().after = "process.exit(0)".into();
+    approved(&mut s, &r).await.unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "process.exit(0)");
 }

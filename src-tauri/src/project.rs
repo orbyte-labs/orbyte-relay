@@ -188,6 +188,18 @@ pub fn replace(root: &Path, name: &str, old: Option<&str>, next: &str) -> Result
     }
     Ok(())
 }
+pub fn reverse(root: &Path, name: &str, written: &str, original: Option<&str>) -> Result<()> {
+    if let Some(old) = original {
+        return replace(root, name, Some(written), old);
+    }
+    let path = resolve(root, name)?;
+    ensure!(
+        read(root, name)?.as_deref() == Some(written),
+        "Rollback conflict"
+    );
+    fs::remove_file(path)?;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

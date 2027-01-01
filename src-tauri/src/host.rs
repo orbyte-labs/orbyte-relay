@@ -58,9 +58,15 @@ fn new_session(id: String, h: State<Host>) -> Reply<Session> {
     Ok(s)
 }
 #[tauri::command]
-fn fork(id: String, h: State<Host>) -> Reply<Session> {
+fn fork(id: String, through: Option<usize>, h: State<Host>) -> Reply<Session> {
     let mut s = storage::load(&h.db.lock().unwrap(), &id).map_err(err)?;
     s.id = uuid::Uuid::new_v4().to_string();
+    if let Some(index) = through {
+        if index >= s.events.len() {
+            return Err("Unknown checkpoint".into());
+        }
+        s.events.truncate(index + 1);
+    }
     s.title = format!("Fork · {}", s.title);
     s.status = "Ready".into();
     storage::save(&h.db.lock().unwrap(), &s).map_err(err)?;
@@ -117,6 +123,15 @@ fn decide(id: String, allow: bool, h: State<Host>) -> Reply<()> {
     h.gate.decide(&id, allow).map_err(err)
 }
 #[tauri::command]
+fn pause(paused: bool, h: State<Host>) -> Reply<()> {
+    let active = h.active.lock().unwrap();
+    if active.is_none() {
+        return Err("No task running".into());
+    }
+    h.gate.pause.set(paused);
+    Ok(())
+}
+#[tauri::command]
 fn cancel(h: State<Host>) {
     if let Some(token) = h.active.lock().unwrap().as_ref() {
         token.cancel()
@@ -126,10 +141,13 @@ struct Lease<'a>(&'a Host);
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         self.0.gate.pending.lock().unwrap().take();
-        self.0.active.lock().unwrap().take();
+        let mut active = self.0.active.lock().unwrap();
+        self.0.gate.pause.set(false);
+        active.take();
     }
 }
-async fn task(h: &Host, id: String, r: Request, channel: Channel<Value>) -> Result<Session> {
+async fn task(h: &Host, id: String, mut r: Request, channel: Channel<Value>) -> Result<Session> {
+    r.preview = true;
     let token = CancellationToken::new();
     {
         let mut active = h.active.lock().unwrap();
@@ -256,6 +274,7 @@ pub fn launch() {
             inspect,
             preview,
             decide,
+            pause,
             cancel,
             credential,
             run,

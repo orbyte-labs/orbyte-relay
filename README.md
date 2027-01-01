@@ -50,8 +50,13 @@ Remote API environment variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEE
 
 - **Ctrl+N** starts a thread. **Ctrl+K** searches thread titles and project paths. **Ctrl+B** toggles the sidebar. **Ctrl+J** toggles command history.
 - Mention a path with **@**. The mention inserts a reference. The agent still needs approval to read its contents.
-- Pin or fork a thread. A fork shares the working folder. Use **Local → Create detached worktree** to prepare a Git command for a separate checkout, then open that folder.
-- Inspect model output, file reads, proposed replacements and exit status. The command panel runs individual programs without a shell or interactive terminal.
+- Use **Fork here** beside an observation to branch from that point. Both conversations share the working folder. For independent files, open a separate checkout.
+- Under **Files**, open a UTF-8 file and choose **Edit file**. Review the diff. If you set a verification command, Relay tests the edited snapshot first.
+- Use **Changes → Review rewind** or `/rewind` to reverse the last turn with writes. Relay checks all affected files before asking for approval. A new file, redacted checkpoint or later edit blocks the rewind.
+- Send `/compact Fixed the parser. Next run the regression tests.` to start a fresh model context with your own note. The thread keeps its history locally. Project instructions and the file index are still included.
+- **Task limits** sets 1–64 calls per task. The OpenAI and Anthropic API adapters also support a reported-token threshold. A response may exceed the threshold before Relay stops. Set billing limits at the provider.
+- **Pause** waits at a model or action boundary. Resume continues in the same process. Cancel discards unapplied edits.
+- Inspect model output, file reads, proposed replacements and exit status. The command panel runs individual programs as argument vectors in disposable containers.
 - Skills insert editable prompts. Editing a prompt does not grant it permissions.
 
 ## Development
@@ -60,6 +65,7 @@ Remote API environment variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEE
 npm run check
 npm run build
 npm run test:ui
+python scripts/sbom.py
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

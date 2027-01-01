@@ -90,6 +90,14 @@ try {
   await button("Dark theme").click();
   await page.setViewportSize({ width: 940, height: 620 });
   await shot("compact");
+  await button("Task limits").click();
+  await page.getByLabel("Maximum model calls").fill("6");
+  await button("Apply limits").click();
+  assert.match(await button("Task limits").innerText(), /6 calls/);
+  await button("Fork here").first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".thread details").length === 1,
+  );
   await button("New thread").click();
   await button("Plan").click();
   await page.getByText("What should we plan?").waitFor();

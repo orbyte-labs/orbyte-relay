@@ -8,7 +8,7 @@ The Tauri window runs React and TypeScript. Rust owns the project picker, creden
 | src/components.tsx | Model configuration, Markdown, diffs and decision dialogs |
 | host.rs | IPC commands, exclusive task lease, cancellation token and native picker |
 | storage.rs | SQLite snapshots with Windows DPAPI via vault.rs and interrupted-task recovery |
-| agent.rs | Context budget, one-action protocol, review gates and observations |
+| agent.rs | Context budget, context boundaries, multi-hunk replacements, review gates and observations |
 | project.rs | Discovery, path validation, bounded reads and conflict checks |
 | terminal.rs | Pinned Docker images, filtered snapshots, output and timeout |
 | model.rs and cli.rs | Provider schemas via catalog.rs, input validation via attachments.rs, direct SSE streams, platform credentials and opt-in CLI invocations |
@@ -17,10 +17,10 @@ The Tauri window runs React and TypeScript. Rust owns the project picker, creden
 ## A turn
 
 1. Resolve the saved project and acquire the active task lease. Save the user message and Running status.
-2. Handle an explicit local command or assemble context from at most 600 paths, root AGENTS.md, recent events and the current request.
+2. Handle an explicit local command or assemble context from at most 600 paths, root AGENTS.md, events since the last compact note and the current request.
 3. Call the selected adapter. HTTP deltas travel over a task-specific Tauri channel. The parser waits for stream termination before tool dispatch.
 4. Check the action against Plan mode and project policy. Send the exact request to the review dialog. A single-use decision unblocks the waiting future.
-5. Keep proposed replacements in memory. Run any required verification against the proposed snapshot and review the final writes. Capture the observation, persist a checkpoint and repeat for up to 16 turns. A nonzero final command, missing completion marker, denial or timeout cannot count as a successful test.
+5. Keep proposed replacements in memory. Run any required verification against the proposed snapshot and review the final writes. Capture the observation, persist a checkpoint and repeat for up to the selected call limit (16 by default). A nonzero final command, missing completion marker, denial or timeout cannot count as a successful test.
 6. Save the terminal status. A crash leaves the last persisted Running snapshot marked Interrupted at next startup. Continuing sends a new request, never replays a pending approval.
 
 A finished response is a model result. Verify claims against the command record and working tree.

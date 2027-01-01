@@ -3,6 +3,7 @@ mod agent;
 mod attachments;
 mod catalog;
 mod cli;
+mod controls;
 mod host;
 mod model;
 mod project;

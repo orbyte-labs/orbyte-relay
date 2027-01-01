@@ -55,7 +55,13 @@ export async function previewInvoke<T>(
       const next = {
         ...s,
         id: crypto.randomUUID(),
-        events: method === "fork" ? [...s.events] : [],
+        events:
+          method === "fork"
+            ? s.events.slice(
+                0,
+                typeof args.through === "number" ? args.through + 1 : undefined,
+              )
+            : [],
         title: method === "fork" ? "Fork · " + s.title : "New thread",
       };
       threads.set(next.id, next);

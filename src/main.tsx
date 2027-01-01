@@ -96,6 +96,16 @@ function App() {
       warn(String(e));
     }
   };
+  const [editor, setEditor] = useState<{
+    path: string;
+    before: string;
+    after: string;
+  }>();
+  const [limits, showLimits] = useState(false),
+    [steps, setSteps] = useState(16),
+    [cap, setCap] = useState(0),
+    [paused, setPaused] = useState(false);
+  const metered = ["OpenAI", "Anthropic"].includes(cfg.provider);
   const [phase, progress] = useState(""),
     [draft, type] = useState(""),
     [stream, delta] = useState(""),
@@ -152,7 +162,7 @@ function App() {
       fail(e);
     }
   };
-  const load = async (method: string, id?: string) => {
+  const load = async (method: string, id?: string, through?: number) => {
     if (busy) return;
     setMenu("");
     warn("");
@@ -161,7 +171,7 @@ function App() {
         folder.current?.click();
         return;
       }
-      const item = await invoke<Session | null>(method, { id });
+      const item = await invoke<Session | null>(method, { id, through });
       if (!item) return;
       current.current = item.id;
       session(item);
@@ -203,7 +213,9 @@ function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (menu) setMenu("");
+        if (editor) setEditor(undefined);
+        else if (limits) showLimits(false);
+        else if (menu) setMenu("");
         else if (skills) setSkills(false);
         else if (approval) void answer(false);
         else if (settings) setup(false);
@@ -211,7 +223,8 @@ function App() {
         else if (file) view(undefined);
         else pane("");
       }
-      if (skills || settings || approval || deleting) return;
+      if (editor || limits || skills || settings || approval || deleting)
+        return;
       if (e.ctrlKey && e.key === "n") {
         e.preventDefault();
         if (s) void load("new_session", s.id);
@@ -248,7 +261,7 @@ function App() {
       fail(e);
     }
   };
-  const run = async (task = draft) => {
+  const run = async (task = draft, edit?: typeof editor) => {
     if (!s || busy || !task.trim()) return;
     if (!isTauri() && !/^\/(read|search) /.test(task)) {
       warn(
@@ -273,7 +286,7 @@ function App() {
     }
     warn("");
     progress("Starting");
-    type("");
+    if (!edit) type("");
     const ch = isTauri()
       ? new Channel<Approval & { type: string; text: string; event: Entry }>()
       : undefined;
@@ -288,26 +301,30 @@ function App() {
       };
     session({ ...s, events: [...s.events, { kind: "user", text: task }] });
     try {
-      session(
-        await invoke<Session>("run", {
-          id: s.id,
-          request: {
-            ...cfg,
-            task,
-            plan,
-            preview: true,
-            attachments: uploads,
-            verify: plan || !cfg.commands ? "" : verify,
-          },
-          channel: ch,
-        }),
-      );
+      const result = await invoke<Session>("run", {
+        id: s.id,
+        request: {
+          ...cfg,
+          edit,
+          task,
+          plan,
+          limits: { steps, tokens: metered && cap ? cap : null },
+          preview: true,
+          attachments: uploads,
+          verify: plan || !cfg.commands ? "" : verify,
+        },
+        channel: ch,
+      });
+      session(result);
+      if (edit && result.status !== "Finished") setEditor(edit);
       attach([]);
     } catch (e) {
       fail(e);
       session(s);
-      type(task);
+      if (edit) setEditor(edit);
+      else type(task);
     } finally {
+      setPaused(false);
       progress("");
       delta("");
       review(undefined);
@@ -617,7 +634,26 @@ function App() {
                         }}
                       />
                     ) : (
-                      <RecordView key={i} e={e} />
+                      <div key={i} className="checkpoint">
+                        <RecordView e={e} />
+                        {!busy &&
+                          [
+                            "agent",
+                            "read",
+                            "search",
+                            "command",
+                            "error",
+                          ].includes(e.kind) && (
+                            <button
+                              className="forkpoint"
+                              title="Copy conversation through this point. Files remain shared."
+                              onClick={() => load("fork", s.id, i)}
+                            >
+                              <GitFork />
+                              Fork here
+                            </button>
+                          )}
+                      </div>
                     ),
                   )}
                   {stream && (
@@ -857,6 +893,22 @@ function App() {
                     </span>
                     <ChevronDown />
                   </button>
+                  {busy && isTauri() && (
+                    <button
+                      disabled={!!approval}
+                      title="Pause at the next model or action boundary"
+                      onClick={async () => {
+                        try {
+                          await invoke("pause", { paused: !paused });
+                          setPaused(!paused);
+                        } catch (e) {
+                          fail(e);
+                        }
+                      }}
+                    >
+                      {paused ? "Resume" : "Pause"}
+                    </button>
+                  )}
                   {busy ? (
                     <button
                       className="send"
@@ -910,6 +962,15 @@ function App() {
                   <ChevronDown />
                 </button>
                 <div data-tauri-drag-region className="spacer" />
+                <button
+                  disabled={busy}
+                  onClick={() => showLimits(true)}
+                  aria-label="Task limits"
+                >
+                  {steps} calls
+                  {metered && cap > 0 ? " · " + cap + " tokens" : ""}
+                  <ChevronDown />
+                </button>
                 <small>{s?.events.length ? s.status : null}</small>
               </div>
               {!s?.events.length && (
@@ -927,6 +988,8 @@ function App() {
                   {[
                     "/read ",
                     "/search ",
+                    "/compact ",
+                    "/rewind",
                     "/run ",
                     "/run git status --short",
                     "/run git diff --no-ext-diff --no-textconv",
@@ -939,6 +1002,100 @@ function App() {
               )}
             </div>
           </div>
+          {editor && !busy && (
+            <Dialog
+              title={"Edit " + editor.path}
+              close={() => setEditor(undefined)}
+            >
+              <textarea
+                className="codeedit"
+                aria-label="File contents"
+                spellCheck={false}
+                value={editor.after}
+                onChange={(e) =>
+                  setEditor({
+                    ...editor,
+                    after: editor.before.includes("\r\n")
+                      ? e.target.value.replace(/\r?\n/g, "\r\n")
+                      : e.target.value,
+                  })
+                }
+              />
+              <p>
+                {cfg.commands && verify.trim()
+                  ? "Check before saving: " + verify
+                  : "Review the diff before saving. No verification command selected."}
+              </p>
+              <footer>
+                <button onClick={() => setEditor(undefined)}>Cancel</button>
+                <button
+                  className="primary"
+                  disabled={
+                    editor.before === editor.after || !!uploads.length || plan
+                  }
+                  onClick={() => {
+                    setEditor(undefined);
+                    void run("/edit", editor);
+                  }}
+                >
+                  Review edit
+                </button>
+              </footer>
+            </Dialog>
+          )}
+          {limits && (
+            <Dialog title="Task limits" close={() => showLimits(false)}>
+              <form
+                className="budgets"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  setSteps(Number(f.get("steps")));
+                  if (metered) setCap(Number(f.get("tokens")));
+                  showLimits(false);
+                }}
+              >
+                <label>
+                  Maximum model calls
+                  <input
+                    required
+                    name="steps"
+                    type="number"
+                    min="1"
+                    max="64"
+                    defaultValue={steps}
+                  />
+                </label>
+                <label>
+                  Reported tokens per task
+                  <input
+                    disabled={!metered}
+                    name="tokens"
+                    type="number"
+                    min="1"
+                    max="10000000"
+                    placeholder="No limit"
+                    defaultValue={metered && cap ? cap : ""}
+                  />
+                </label>
+                <p>
+                  {metered
+                    ? "Relay checks usage after each response. A call can exceed the limit and incur charges."
+                    : "Token limits require the OpenAI or Anthropic API. Other adapters use the model call limit."}
+                </p>
+                <p>
+                  When a limit stops the task, unapplied changes are discarded.
+                  These settings last until you close Relay.
+                </p>
+                <footer>
+                  <button type="button" onClick={() => showLimits(false)}>
+                    Cancel
+                  </button>
+                  <button className="primary">Apply limits</button>
+                </footer>
+              </form>
+            </Dialog>
+          )}
           {skills && (
             <Dialog title="Skills" close={() => setSkills(false)}>
               <p>Choose a reusable prompt to edit before sending.</p>
@@ -1001,6 +1158,20 @@ function App() {
                       {file.path}
                     </button>
                     <pre>{file.text}</pre>
+                    {isTauri() && (
+                      <button
+                        disabled={busy || plan || !!uploads.length}
+                        onClick={() =>
+                          setEditor({
+                            path: file.path,
+                            before: file.text,
+                            after: file.text,
+                          })
+                        }
+                      >
+                        Edit file
+                      </button>
+                    )}
                     <button
                       disabled={busy}
                       onClick={() => run("/read " + file.path)}
@@ -1039,6 +1210,14 @@ function App() {
               ) : panel === "Changes" ? (
                 <>
                   <p>Edits approved in this session</p>
+                  {changes.length > 0 && (
+                    <button
+                      disabled={busy || plan}
+                      onClick={() => run("/rewind")}
+                    >
+                      Review rewind of last edited turn
+                    </button>
+                  )}
                   {changes.map((e, i) => (
                     <div key={i}>
                       <RecordView e={e} expanded />
