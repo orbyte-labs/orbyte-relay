@@ -1,7 +1,9 @@
 // Build-time only. Only verified, fixed-revision artifacts enter the bundle.
+import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
+  open,
   readFile,
   mkdir,
   copyFile,
@@ -37,14 +39,28 @@ for (const [i, source] of files.entries()) {
     throw Error("Invalid speech manifest");
   const dest = join(dir, i + ".bin");
   const valid = async (path) => {
-    const info = await lstat(path).catch(() => null);
-    return (
-      info?.isFile() &&
-      info.size === size &&
-      createHash("sha256")
-        .update(await readFile(path))
-        .digest("hex") === sha256
-    );
+    const file = await open(
+      path,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
+    ).catch((err) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    });
+    if (!file) return false;
+    try {
+      const info = await file.stat();
+      return (
+        info.isFile() &&
+        info.size === size &&
+        createHash("sha256")
+          .update(await file.readFile())
+          .digest("hex") === sha256
+      );
+    } finally {
+      await file.close();
+    }
   };
   if (await valid(dest)) continue;
   // Keep incomplete downloads outside public/ and on the same filesystem for atomic rename.
