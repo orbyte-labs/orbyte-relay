@@ -1,7 +1,7 @@
 {
   "productName": "Orbyte Relay",
   "identifier": "labs.orbyte.relay",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -18,15 +18,16 @@
         "minHeight": 620,
         "theme": "Dark",
         "backgroundColor": "#101113",
+        "dragDropEnabled": false,
         "decorations": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
       "capabilities": [
         {
           "identifier": "workspace",
-          "windows": ["main"],
+          "windows": ["main", "tree-*"],
           "permissions": [
             "core:window:allow-start-dragging",
             "core:window:allow-minimize",

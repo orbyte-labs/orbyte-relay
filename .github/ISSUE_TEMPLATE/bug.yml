@@ -1,0 +1,25 @@
+name: Bug report
+description: Share a reproducible desktop or preview problem
+body:
+  - type: markdown
+    attributes:
+      value: Use a synthetic project. Remove keys, private paths, prompts, and account details. Report security concerns privately.
+  - type: input
+    id: environment
+    attributes:
+      label: Relay version, OS, adapter and model
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include mode, approvals, sandbox image and verification command if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed results
+    validations:
+      required: true

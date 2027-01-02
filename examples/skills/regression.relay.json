@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Regression plan",
+  "mode": "plan",
+  "prompt": "Trace the reported behavior to its source. Cite the relevant files and propose a failing regression test, the smallest fix and a verification command. Flag any assumptions."
+}
