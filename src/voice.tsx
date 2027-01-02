@@ -85,13 +85,6 @@ export function Voice({
     lock(true);
     report("Loading bundled TinyASR…");
     try {
-      const assets: ArrayBuffer[] = [];
-      for (let index = 0; index < 3; index++) {
-        const response = await fetch("/speech/" + index + ".bin");
-        if (!response.ok) throw Error("Missing speech files. Reinstall Relay.");
-        assets.push(await response.arrayBuffer());
-        if (!alive.current) return;
-      }
       if (!audio || audio.size > 6 * 1024 * 1024)
         throw Error("Choose a recording under 6 MiB.");
       const ctx = new OfflineAudioContext(1, 1, 16000);
@@ -115,7 +108,7 @@ export function Voice({
             ? reject(Error("Could not process recording."))
             : resolve(e.data.text);
         w.onerror = () => reject(Error("Speech worker unavailable."));
-        w.postMessage({ assets, language, pcm }, [...assets, pcm.buffer]);
+        w.postMessage({ language, pcm }, [pcm.buffer]);
       });
       edit(transcript);
       report(transcript ? "Review before inserting." : "No speech detected.");

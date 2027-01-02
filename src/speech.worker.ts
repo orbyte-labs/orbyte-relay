@@ -6,14 +6,28 @@ async function unpack(data: ArrayBuffer) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 async function transcribe({
-  assets,
   pcm,
   language,
 }: {
-  assets: ArrayBuffer[];
   pcm: Float32Array;
   language: string;
 }) {
+  if (
+    !(pcm instanceof Float32Array) ||
+    pcm.length > 960000 ||
+    !["en", "ru", "uk"].includes(language)
+  )
+    throw Error("Invalid voice input");
+  const assets = await Promise.all(
+    ["/speech/0.bin", "/speech/1.bin", "/speech/2.bin"].map(async (name) => {
+      const response = await fetch(name, {
+        redirect: "error",
+        credentials: "omit",
+      });
+      if (!response.ok) throw Error("Speech pack unavailable");
+      return response.arrayBuffer();
+    }),
+  );
   const { instance } = await WebAssembly.instantiate(assets[0], {
     env: { now: () => performance.now() / 1000 },
   });
@@ -79,6 +93,9 @@ async function transcribe({
   return output.join(" ").trim();
 }
 self.onmessage = (e) => {
+  // Dedicated worker messages from the owner have an empty origin.
+  if (e.origin !== "" && e.origin !== self.location.origin) return;
+  if (e.source !== null || e.ports.length !== 0) return;
   void transcribe(e.data)
     .then((text) => self.postMessage({ text }))
     .catch(() => self.postMessage({ error: true }));

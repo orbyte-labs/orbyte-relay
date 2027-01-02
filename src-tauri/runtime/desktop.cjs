@@ -3,8 +3,9 @@ const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 process.env.DISPLAY = ":81";
-process.env.XDG_RUNTIME_DIR = "/tmp/relay";
-fs.mkdirSync("/tmp/relay", { mode: 0o700 });
+const dir = fs.mkdtempSync("/tmp/relay-");
+process.env.XDG_RUNTIME_DIR = dir;
+process.chdir(dir);
 const run = (file, ...args) =>
   execFileSync(file, args, {
     timeout: 5000,
@@ -38,7 +39,7 @@ async function main() {
   await delay(350);
   run("xsetroot", "-solid", "#283444");
   fs.writeFileSync(
-    "/tmp/notes.tcl",
+    "notes.tcl",
     [
       'wm title . "Relay Notes"',
       "wm geometry . 540x470+40+44",
@@ -47,12 +48,13 @@ async function main() {
       "pack .title -fill x",
       "pack .body -expand 1 -fill both",
       "focus .body",
-      "bind .body <<Modified>> {set f [open /tmp/note.txt w]; puts -nonewline $f [.body get 1.0 end-1c]; close $f; .body edit modified 0}",
+      "bind .body <<Modified>> {set f [open note.txt w]; puts -nonewline $f [.body get 1.0 end-1c]; close $f; .body edit modified 0}",
     ].join("\n"),
+    { flag: "wx", mode: 0o600 },
   );
   launch("xcalc", "-geometry", "272x330+634+44");
   launch("xclock", "-geometry", "115x115+706+420");
-  launch("wish", "/tmp/notes.tcl");
+  launch("wish", "notes.tcl");
   await ready("search", "--onlyvisible", "--name", "Relay Notes");
   await delay(300);
   x(
@@ -94,8 +96,8 @@ async function main() {
     }
     await delay(140);
     const png = run("maim", "-u", "-f", "png").toString("base64");
-    const note = fs.existsSync("/tmp/note.txt")
-      ? fs.readFileSync("/tmp/note.txt", "utf8").slice(0, 4000)
+    const note = fs.existsSync("note.txt")
+      ? fs.readFileSync("note.txt", "utf8").slice(0, 4000)
       : "";
     const focused = x("getactivewindow", "getwindowname")
       .toString()

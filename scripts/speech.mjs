@@ -1,46 +1,92 @@
-// Build-time only. Tauri embeds the verified files from dist in the executable.
+// Build-time only. Only verified, fixed-revision artifacts enter the bundle.
 import { createHash } from "node:crypto";
-import { readFile, writeFile, mkdir, copyFile } from "node:fs/promises";
-const { revision, assets } = JSON.parse(
+import { execFileSync } from "node:child_process";
+import {
+  readFile,
+  mkdir,
+  copyFile,
+  mkdtemp,
+  rename,
+  rm,
+  lstat,
+} from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+const manifest = JSON.parse(
   await readFile(new URL("./speech.json", import.meta.url), "utf8"),
 );
-const dir = new URL("../public/speech/", import.meta.url);
+const revision = "82df8aaa266baacd80f54f80459028dd24e55b31";
+const files = [
+  "web/tinyasr.wasm",
+  "models/silero_vad.onnx.gz",
+  "models/en-ru-uk.tzf.gz",
+];
+if (manifest.revision !== revision || manifest.assets.length !== files.length)
+  throw Error("Unexpected speech manifest");
+const dir = fileURLToPath(new URL("../public/speech/", import.meta.url));
 await mkdir(dir, { recursive: true });
-for (const [i, { source, size, sha256 }] of assets.entries()) {
-  const dest = new URL(i + ".bin", dir);
-  const valid = (b) =>
-    b.length === size &&
-    createHash("sha256").update(b).digest("hex") === sha256;
-  if (valid(await readFile(dest).catch(() => Buffer.alloc(0)))) continue;
-  const url =
-    "https://raw.githubusercontent.com/dkaraush/tinyasr/" +
-    revision +
-    "/" +
-    source;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(url, {
-        redirect: "error",
-        signal: AbortSignal.timeout(180000),
-      });
-      if (!response.ok) throw Error("HTTP " + response.status);
-      const parts = [];
-      let total = 0;
-      for await (const b of response.body) {
-        total += b.length;
-        if (total > size) throw Error("Oversize asset");
-        parts.push(b);
-      }
-      const data = Buffer.concat(parts);
-      if (!valid(data))
-        throw Error("Speech asset verification failed for " + source);
-      await writeFile(dest, data);
-      break;
-    } catch (e) {
-      if (attempt === 2) throw e;
-    }
+if (!(await lstat(dir)).isDirectory()) throw Error("Invalid speech cache");
+for (const [i, source] of files.entries()) {
+  const { size, sha256, source: expected } = manifest.assets[i];
+  if (
+    source !== expected ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 35000000
+  )
+    throw Error("Invalid speech manifest");
+  const dest = join(dir, i + ".bin");
+  const valid = async (path) => {
+    const info = await lstat(path).catch(() => null);
+    return (
+      info?.isFile() &&
+      info.size === size &&
+      createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex") === sha256
+    );
+  };
+  if (await valid(dest)) continue;
+  // Keep incomplete downloads outside public/ and on the same filesystem for atomic rename.
+  const tmp = await mkdtemp(
+    fileURLToPath(new URL("../.speech-", import.meta.url)),
+  );
+  try {
+    const staging = join(tmp, "asset");
+    const url =
+      "https://raw.githubusercontent.com/dkaraush/tinyasr/" +
+      revision +
+      "/" +
+      source;
+    execFileSync(
+      process.platform === "win32"
+        ? join(process.env.SystemRoot, "System32", "curl.exe")
+        : "/usr/bin/curl",
+      [
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--proto",
+        "=https",
+        "--max-time",
+        "180",
+        "--retry",
+        "2",
+        "--max-filesize",
+        "35000000",
+        "--output",
+        staging,
+        url,
+      ],
+      { timeout: 560000, windowsHide: true },
+    );
+    if (!(await valid(staging))) throw Error("Integrity failure for " + source);
+    await rename(staging, dest);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
   }
 }
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md"])
-  await copyFile(new URL("../" + name, import.meta.url), new URL(name, dir));
+  await copyFile(new URL("../" + name, import.meta.url), join(dir, name));
 console.log("Verified TinyASR, English/Russian/Ukrainian model and Silero VAD");

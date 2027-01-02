@@ -93,7 +93,7 @@ Worktrees live in the app-local worktrees directory. To keep work, create a bran
 
 ## Development
 
-The first build or dev run downloads about 36 MB from a fixed TinyASR GitHub revision. The build checks each size and SHA-256 digest in [the manifest](scripts/speech.json) and reuses verified files under public/speech. Tauri embeds the resulting assets. See [notices](THIRD_PARTY_NOTICES.md) for licenses.
+The first build or dev run uses system curl and downloads about 36 MB from a fixed TinyASR GitHub revision. The build checks each size and SHA-256 digest in [the manifest](scripts/speech.json) and reuses verified files under public/speech. Tauri embeds the resulting assets. See [notices](THIRD_PARTY_NOTICES.md) for licenses.
 
 
 ```powershell
