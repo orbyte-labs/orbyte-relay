@@ -190,9 +190,10 @@ export function Runtimes() {
         </div>
       ))}
       <p>
-        Browser builds from a pinned Node image and Alpine packages. Other
-        images download from Docker Hub. Commands use a disposable Linux
-        snapshot with no network or host mounts. Docker Desktop must be running.
+        Desktop and Browser build from a pinned Node image and Alpine packages.
+        Install Browser before Playwright. Other images download from Docker
+        Hub. Commands use a disposable Linux snapshot with no network or host
+        mounts. Docker Desktop must be running.
       </p>
       {error && <p className="warning">{error}</p>}
     </div>

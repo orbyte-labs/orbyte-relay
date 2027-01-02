@@ -82,7 +82,9 @@ jobs:
           test "${#images[@]}" -eq 3
           for image in "${images[@]}"; do docker pull "$image"; done
       - run: docker build -t orbyte-relay-browser:1 - < src-tauri/runtime/Browser.Dockerfile
-      - run: cargo test --locked -- --ignored --skip live_coding
+      - run: docker build -t orbyte-relay-playwright:1 - < src-tauri/runtime/Playwright.Dockerfile
+      - run: docker build -t orbyte-relay-desktop:1 - < src-tauri/runtime/Desktop.Dockerfile
+      - run: cargo test --locked -- --ignored --skip live_coding --test-threads=2
   package:
     name: Windows candidate
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'

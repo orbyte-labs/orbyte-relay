@@ -317,6 +317,14 @@ async fn execute(
                 commands,
                 "Sandbox requests are disabled. Enable them in Settings."
             );
+            if args.first().is_some_and(|a| a == "computer") {
+                ensure!(args.len() == 2, "Computer expects one JSON array of steps");
+                crate::computer::validate(&args[1])?;
+                gate.ask(&a,Some("Fresh offline desktop with Notes, Calculator and Clock. No project files. The note and window title enter the thread."),send).await?;
+                let result = crate::computer::batch(&args[1]).await?;
+                event(s, "computer", &args[1], Some(result));
+                return Ok(());
+            }
             if matches!(
                 args.first().map(String::as_str),
                 Some("live-browser" | "remote-mcp")
@@ -425,7 +433,11 @@ async fn verify(
     if !r.verify.trim().is_empty() {
         let args: Vec<String> = r.verify.split_whitespace().map(str::to_owned).collect();
         ensure!(
-            !args.is_empty() && !matches!(args[0].as_str(), "git" | "remote-mcp" | "live-browser"),
+            !args.is_empty()
+                && !matches!(
+                    args[0].as_str(),
+                    "git" | "remote-mcp" | "live-browser" | "computer"
+                ),
             "Choose a test command for verification"
         );
         let check = Action::Run { args };

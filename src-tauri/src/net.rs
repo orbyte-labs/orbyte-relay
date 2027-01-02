@@ -91,19 +91,7 @@ pub fn validate(args: &[String]) -> Result<Url> {
     match args[0].as_str() {
         "live-browser" => {
             ensure!(args.len() == 3, "Expected URL and browser steps");
-            let steps: Vec<Vec<String>> = serde_json::from_str(&args[2])?;
-            ensure!(
-                steps.len() <= 20
-                    && steps.iter().all(|v| match v.as_slice() {
-                        [op, sel] => matches!(op.as_str(), "wait" | "click") && !sel.is_empty(),
-                        [op, sel, value] =>
-                            matches!(op.as_str(), "fill" | "expect")
-                                && !sel.is_empty()
-                                && (op != "expect" || !value.is_empty()),
-                        _ => false,
-                    }),
-                "Invalid browser steps"
-            );
+            crate::terminal::validate_steps(&args[2])?;
         }
         "remote-mcp" => {
             ensure!(

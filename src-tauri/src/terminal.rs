@@ -15,7 +15,9 @@ use tokio::{
     time::timeout,
 };
 
-pub const IMAGES: [(&str, &str); 6] = [
+pub const IMAGES: [(&str, &str); 8] = [
+    ("playwright", "orbyte-relay-playwright:1"),
+    ("desktop", "orbyte-relay-desktop:1"),
     ("browser", "orbyte-relay-browser:1"),
     (
         "node",
@@ -47,6 +49,33 @@ pub fn executable(name: &str) -> Result<PathBuf> {
         .find(|p| p.is_file())
         .ok_or(anyhow!("{name} is not on PATH"))
 }
+pub(crate) fn validate_steps(raw: &str) -> Result<()> {
+    let steps: Vec<Vec<String>> = serde_json::from_str(raw)?;
+    ensure!(
+        steps.len() <= 20
+            && steps.iter().all(|v| match v.as_slice() {
+                [op, value] if op == "press" => matches!(
+                    value.as_str(),
+                    "Tab" | "Enter" | "Escape" | "ArrowDown" | "ArrowUp" | "Backspace" | "Space"
+                ),
+                [op, value] if op == "scroll" => value
+                    .parse::<i32>()
+                    .is_ok_and(|n| (-3000..=3000).contains(&n)),
+                [op, x, y] if op == "point" =>
+                    x.parse::<u16>().is_ok_and(|x| x < 1280)
+                        && y.parse::<u16>().is_ok_and(|y| y < 720),
+                [op, value] =>
+                    matches!(op.as_str(), "wait" | "click" | "type") && !value.is_empty(),
+                [op, sel, value] =>
+                    matches!(op.as_str(), "fill" | "expect")
+                        && !sel.is_empty()
+                        && (op != "expect" || !value.is_empty()),
+                _ => false,
+            }),
+        "Invalid browser step. Check selectors, key names and screen coordinates."
+    );
+    Ok(())
+}
 pub fn validate(args: &[String]) -> Result<&'static str> {
     ensure!(
         !args.is_empty()
@@ -56,7 +85,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
                 .all(|a| a.len() <= 2048 && a.chars().all(|c| c.is_ascii() && !c.is_control())),
         "Invalid argument vector"
     );
-    if matches!(args[0].as_str(), "mcp" | "browser") {
+    if matches!(args[0].as_str(), "mcp" | "browser" | "playwright") {
         let path = args.get(1).context("Choose a project entry file")?;
         ensure!(
             path.split('/').all(|part| !part.is_empty()
@@ -84,8 +113,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
                 path.ends_with(".html") && args.len() == 3,
                 "Choose a static HTML entry and JSON steps"
             );
-            let steps: Vec<Vec<String>> = serde_json::from_str(&args[2])?;
-            ensure!(steps.len()<=20&&steps.iter().all(|a|matches!(a.as_slice(),[op,sel] if (op=="click"||op=="wait")&&!sel.is_empty())||matches!(a.as_slice(),[op,sel,_] if (op=="fill"||op=="expect")&&!sel.is_empty())),"Use click, fill, wait or expect steps");
+            validate_steps(&args[2])?;
         }
     }
     if args[0] == "git" {
@@ -97,6 +125,7 @@ pub fn validate(args: &[String]) -> Result<&'static str> {
             "Only snapshot Git inspection is available"
         );
     }
+    ensure!(args[0] != "desktop", "Use Computer in Automations");
     let name = match args[0].as_str() {
         "mcp" | "npm" | "npx" => "node",
         "python3" => "python",
@@ -160,21 +189,27 @@ pub async fn install(tool: &str) -> Result<()> {
         .find(|x| x.0 == tool)
         .context("Unknown runtime")?
         .1;
-    if tool == "browser" {
+    if matches!(tool, "browser" | "desktop" | "playwright") {
         let mut child = docker()?
             .args(["build", "--no-cache", "-t", img, "-"])
             .stdin(Stdio::piped())
             .spawn()?;
         let mut input = child.stdin.take().unwrap();
         input
-            .write_all(include_bytes!("../runtime/Browser.Dockerfile"))
+            .write_all(if tool == "playwright" {
+                include_bytes!("../runtime/Playwright.Dockerfile")
+            } else if tool == "desktop" {
+                include_bytes!("../runtime/Desktop.Dockerfile")
+            } else {
+                include_bytes!("../runtime/Browser.Dockerfile")
+            })
             .await?;
         drop(input);
         ensure!(
             timeout(Duration::from_secs(2700), child.wait())
                 .await??
                 .success(),
-            "Could not build Chromium. Check Docker, network and disk space."
+            "Could not build the runtime. Check Docker, network and disk space."
         );
         return Ok(());
     }
@@ -362,13 +397,22 @@ pub async fn run(snap: Snapshot, args: &[String]) -> Result<(bool, String)> {
     let image = validate(args)?;
     let helper = match args[0].as_str() {
         "mcp" => Some(include_str!("../runtime/mcp.cjs")),
-        "browser" => Some(include_str!("../runtime/browser.cjs")),
+        "playwright" => Some(concat!(
+            include_str!("../runtime/page.cjs"),
+            "\n",
+            include_str!("../runtime/playwright.cjs")
+        )),
+        "browser" => Some(concat!(
+            include_str!("../runtime/page.cjs"),
+            "\n",
+            include_str!("../runtime/browser.cjs")
+        )),
         _ => None,
     };
     let cleanup = Cleanup(format!("relay-{}", uuid::Uuid::new_v4()));
     let mut create = docker()?;
     // Linux counts Chromium's renderer threads against the PID cgroup.
-    let pids = if args[0] == "browser" {
+    let pids = if matches!(args[0].as_str(), "browser" | "playwright") {
         "--pids-limit=256"
     } else {
         "--pids-limit=96"
@@ -482,6 +526,13 @@ mod tools_tests {
     use super::*;
     #[test]
     fn tool_policy() {
+        for bad in [
+            r#"[["point","1280","0"]]"#,
+            r#"[["press","Alt+F4"]]"#,
+            r#"[["scroll","3001"]]"#,
+        ] {
+            assert!(validate_steps(bad).is_err());
+        }
         for args in [
             vec!["browser", "../index.html", "[]"],
             vec!["browser", "site.html", r#"[["eval","x"]]"#],
@@ -516,6 +567,33 @@ mod tools_tests {
                 vec!["mcp", "server.cjs", "call", "missing", "{}"],
                 false,
                 "not advertised",
+            ),
+            (
+                vec![
+                    "playwright",
+                    "index.html",
+                    r##"[["fill","#units","5"],["click","#calculate"],["expect","#total","60"]]"##,
+                ],
+                true,
+                "Total: 60",
+            ),
+            (
+                vec![
+                    "playwright",
+                    "index.html",
+                    r##"[["expect","#total","wrong"]]"##,
+                ],
+                false,
+                "Timeout",
+            ),
+            (
+                vec![
+                    "browser",
+                    "index.html",
+                    r##"[["point","900","500"],["scroll","180"],["press","Tab"],["press","Backspace"],["type","4"],["press","Tab"],["press","Enter"],["expect","#total","48"]]"##,
+                ],
+                true,
+                "Total: 48",
             ),
             (
                 vec![

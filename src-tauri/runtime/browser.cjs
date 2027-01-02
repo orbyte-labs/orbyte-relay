@@ -1,41 +1,3 @@
-// Headless browser over private DevTools pipes. Serve only the disposable snapshot.
-const { spawn } = require("node:child_process");
-const http = require("node:http"),
-  fs = require("node:fs"),
-  path = require("node:path");
-const [entry, raw] = process.argv.slice(1);
-const root = process.cwd();
-const server = http.createServer((req, res) => {
-  try {
-    const file = path.resolve(
-      root,
-      "." + decodeURIComponent(new URL(req.url, "http://localhost").pathname),
-    );
-    const mime = {
-      ".html": "text/html",
-      ".js": "text/javascript",
-      ".mjs": "text/javascript",
-      ".css": "text/css",
-      ".json": "application/json",
-      ".png": "image/png",
-      ".svg": "image/svg+xml",
-      ".jpg": "image/jpeg",
-      ".woff2": "font/woff2",
-    }[path.extname(file)];
-    if (!mime || !file.startsWith(root + "/") || !fs.statSync(file).isFile())
-      throw Error();
-    res.setHeader("Content-Type", mime);
-    fs.createReadStream(file)
-      .on("error", () => res.destroy())
-      .pipe(res);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-function fail(e) {
-  console.error(e.message);
-  process.exit(1);
-}
 const chrome = spawn(
   "chromium-browser",
   [
@@ -140,6 +102,12 @@ async function main() {
   const { targetId } = await rpc("Target.createTarget", { url: "about:blank" });
   sessionId = (await rpc("Target.attachToTarget", { targetId, flatten: true }))
     .sessionId;
+  await rpc("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 720,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   if (live) await rpc("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   const nav = await rpc("Page.navigate", {
     url: live
@@ -149,6 +117,60 @@ async function main() {
   if (nav.errorText) throw Error(nav.errorText);
   const steps = JSON.parse(raw);
   for (const step of [["wait", "body"], ...steps]) {
+    const [op, arg, value] = step;
+    if (["point", "press", "scroll", "type"].includes(op)) {
+      const check = await rpc("Runtime.evaluate", {
+        expression: "location.origin",
+        returnByValue: true,
+      });
+      if (check.result.value !== origin) throw Error("Unexpected navigation");
+      if (op === "point") {
+        for (const type of ["mousePressed", "mouseReleased"])
+          await rpc("Input.dispatchMouseEvent", {
+            type,
+            x: Number(arg),
+            y: Number(value),
+            button: "left",
+            clickCount: 1,
+          });
+      } else if (op === "press") {
+        const k = {
+          Tab: 9,
+          Enter: 13,
+          Escape: 27,
+          ArrowDown: 40,
+          ArrowUp: 38,
+          Backspace: 8,
+          Space: 32,
+        }[arg];
+        if (!k) throw Error("Unsupported key");
+        for (const type of ["keyDown", "keyUp"])
+          await rpc("Input.dispatchKeyEvent", {
+            type,
+            code: arg,
+            key: arg === "Space" ? " " : arg,
+            windowsVirtualKeyCode: k,
+            text:
+              type === "keyDown"
+                ? arg === "Enter"
+                  ? "\r"
+                  : arg === "Space"
+                    ? " "
+                    : undefined
+                : undefined,
+          });
+      } else if (op === "scroll")
+        await rpc("Input.dispatchMouseEvent", {
+          type: "mouseWheel",
+          x: 640,
+          y: 360,
+          deltaX: 0,
+          deltaY: Number(arg),
+        });
+      else await rpc("Input.insertText", { text: arg });
+      await delay(100);
+      continue;
+    }
     const expression =
       "(" + act.toString() + ")(..." + JSON.stringify([origin, ...step]) + ")";
     let ok = false;
@@ -166,8 +188,7 @@ async function main() {
     if (!ok) throw Error("Check failed: " + JSON.stringify(step));
   }
   const v = await rpc("Runtime.evaluate", {
-    expression:
-      "JSON.stringify({title:document.title.slice(0,200),text:document.body.innerText.slice(0,8000)})",
+    expression: `JSON.stringify({title:document.title.slice(0,200),text:document.body.innerText.slice(0,8000),controls:Array.from(document.querySelectorAll('button,a,input,textarea,select,[role=button]')).slice(0,30).map(el=>{const r=el.getBoundingClientRect();return {label:(el.getAttribute('aria-label')||el.innerText||el.id||el.tagName).slice(0,80),x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}}).filter(c=>c.x>=0&&c.y>=0&&c.x<1280&&c.y<720)})`,
     returnByValue: true,
   });
   process.stdout.write(

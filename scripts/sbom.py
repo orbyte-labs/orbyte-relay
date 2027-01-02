@@ -45,6 +45,10 @@ for crate in crates:
         continue
     add("cargo", crate["name"], crate["version"], "SHA-256", crate["checksum"])
 
+speech = json.loads((root / "scripts/speech.json").read_bytes())
+for asset in speech["assets"]:
+    add("generic", "tinyasr/" + asset["source"], speech["revision"], "SHA-256", asset["sha256"])
+
 document = {
     "bomFormat": "CycloneDX",
     "specVersion": "1.6",

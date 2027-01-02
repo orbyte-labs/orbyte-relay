@@ -98,8 +98,15 @@ export function Settings({
   };
   const update = (p: Partial<Config>) => set({ ...v, ...p });
   const change = (provider: string) => {
+    if (provider === v.provider) return;
     setKey("");
-    update({ provider, model: models[provider] });
+    feedback("");
+    report("");
+    update({
+      provider,
+      model: models[provider],
+      local: remote(provider) ? false : v.local,
+    });
   };
   const check = async (value?: string) => {
     try {
@@ -113,8 +120,19 @@ export function Settings({
   useEffect(() => {
     report("");
     feedback("");
-    if (isTauri() && remote(v.provider) && !v.provider.endsWith("CLI"))
-      void check();
+    if (isTauri() && remote(v.provider) && !v.provider.endsWith("CLI")) {
+      let current = true;
+      void invoke<boolean>("credential", { provider: v.provider })
+        .then((yes) => {
+          if (current) report(yes ? "Key available" : "No key configured");
+        })
+        .catch((e) => {
+          if (current) report(String(e));
+        });
+      return () => {
+        current = false;
+      };
+    }
   }, [v.provider]);
   return (
     <Dialog title="Relay settings" close={close}>
@@ -137,49 +155,116 @@ export function Settings({
       )}
       {tab === "Models" ? (
         <>
+          <div className="providerChoices">
+            {[
+              "OpenAI",
+              "Anthropic",
+              "DeepSeek",
+              "Gemini",
+              "Codex CLI",
+              "Claude Code CLI",
+              "Ollama",
+              "LM Studio",
+              "llama.cpp",
+            ].map((id, i) => (
+              <button
+                key={id}
+                aria-pressed={id === v.provider}
+                onClick={() => change(id)}
+              >
+                <i className={"glyph tone" + (i % 5)}>{id.slice(0, 1)}</i>
+                <div>
+                  {id}
+                  <small>
+                    {id.endsWith("CLI")
+                      ? "CLI sign-in"
+                      : remote(id)
+                        ? "API key"
+                        : "Local"}
+                  </small>
+                </div>
+                {id === v.provider && <Check />}
+              </button>
+            ))}
+          </div>
+          <div>
+            {" "}
+            <label>
+              Model ID
+              <input
+                list={v.provider === "Ollama" ? "localModels" : undefined}
+                value={v.model}
+                onChange={(e) => {
+                  feedback("");
+                  update({ model: e.target.value });
+                }}
+              />
+            </label>
+          </div>
+          {v.provider === "Ollama" && (
+            <>
+              <datalist id="localModels">
+                {[
+                  "qwen2.5-coder:7b",
+                  "nemotron-3-nano",
+                  "deepseek-r1:7b",
+                  "gemma3:4b",
+                ].map((id) => (
+                  <option key={id} value={id} />
+                ))}
+              </datalist>
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                {[
+                  ["Qwen Coder", "qwen2.5-coder:7b"],
+                  ["NVIDIA Nemotron", "nemotron-3-nano"],
+                  ["DeepSeek R1", "deepseek-r1:7b"],
+                  ["Gemma 3", "gemma3:4b"],
+                ].map(([label, id]) => (
+                  <button
+                    key={id}
+                    className={v.model === id ? "selected" : "outline"}
+                    onClick={() => {
+                      feedback("");
+                      update({ model: id });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <small>
+                Choose an installed Ollama model. Presets do not download
+                weights.
+              </small>
+            </>
+          )}
           <label className="toggle">
             <ShieldCheck />
             Local-only mode
             <input
               type="checkbox"
               checked={v.local}
-              onChange={(e) =>
+              onChange={(e) => {
+                setKey("");
                 update({
                   local: e.target.checked,
                   ...(e.target.checked && remote(v.provider)
                     ? { provider: "Ollama", model: models.Ollama }
                     : {}),
-                })
-              }
+                });
+              }}
             />
           </label>
           <p>
-            Block remote tools and restrict Relay to loopback model servers.
-            Choose a trusted local model and server. They may have their own
-            cloud features.
+            Restricts Relay to trusted loopback providers and blocks remote
+            tools.
           </p>
-          <div className="fields">
-            <label>
-              Provider
-              <select
-                value={v.provider}
-                onChange={(e) => change(e.target.value)}
-              >
-                {Object.keys(models).map((m) => (
-                  <option disabled={v.local && remote(m)} key={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Model ID
-              <input
-                value={v.model}
-                onChange={(e) => update({ model: e.target.value })}
-              />
-            </label>
-          </div>
+          {remote(v.provider) && (
+            <p className="providerNotice">
+              Applying {v.provider} turns off Local-only mode for this thread.
+              Online tools still require approval.
+            </p>
+          )}
           {v.provider.endsWith("CLI") ? (
             <p className="warning">
               Requires a trusted {v.provider} executable on PATH and its own
@@ -195,7 +280,7 @@ export function Settings({
                 to avoid sharing earlier history.
               </p>
               <label>
-                API key · {status}
+                API key {status && "· " + status}
                 <input
                   type="password"
                   disabled={!isTauri()}
@@ -210,7 +295,7 @@ export function Settings({
                   Delete saved key
                 </button>
                 <button
-                  disabled={!key.trim()}
+                  disabled={!key.trim() || !isTauri()}
                   onClick={() => check(key.trim())}
                 >
                   Save to OS keychain
@@ -268,10 +353,12 @@ export function Settings({
         <button onClick={close}>Cancel</button>
         <button
           className="primary"
-          disabled={!v.model.trim()}
+          disabled={
+            !v.model.trim() || !!key || (!isTauri() && remote(v.provider))
+          }
           onClick={() => save(v)}
         >
-          Apply settings
+          {remote(v.provider) ? "Use " + v.provider : "Apply settings"}
         </button>
       </footer>
     </Dialog>
@@ -368,7 +455,16 @@ export function RecordView({
         ) : (
           <TerminalSquare />
         )}
-        {e.kind} · {e.text}
+        {e.kind === "command"
+          ? "Passed"
+          : e.kind === "failed command"
+            ? "Failed"
+            : e.kind === "remote"
+              ? "Online result"
+              : e.kind === "computer"
+                ? "Desktop replay"
+                : e.kind}{" "}
+        · {e.text}
       </summary>
       {patch ? <Diff {...patch} /> : <pre>{e.detail}</pre>}
     </details>
@@ -411,7 +507,9 @@ export function Review({
             <TriangleAlert />{" "}
             {["live-browser", "remote-mcp"].includes(a.args?.[0] ?? "")
               ? "Check the destination and all arguments. This sends data outside Relay."
-              : "The program can read this snapshot. Its output may contain sensitive data. It cannot change the host checkout."}
+              : a.args?.[0] === "computer"
+                ? "Actions run on a new disposable Linux desktop. Typed text will be stored in history."
+                : "The program can read this snapshot. Its output may contain sensitive data. It cannot change the host checkout."}
           </p>
           <pre>{JSON.stringify(a.args, null, 2)}</pre>
           <pre>{r.before}</pre>

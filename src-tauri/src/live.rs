@@ -54,7 +54,11 @@ pub async fn run(client: Client, url: &Url, steps: &str) -> Result<String> {
             "relay",
             "node",
             "-e",
-            include_str!("../runtime/browser.cjs"),
+            concat!(
+                include_str!("../runtime/page.cjs"),
+                "\n",
+                include_str!("../runtime/browser.cjs")
+            ),
             "--",
             url.as_str(),
             steps,

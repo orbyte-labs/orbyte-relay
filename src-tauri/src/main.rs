@@ -3,6 +3,7 @@ mod agent;
 mod attachments;
 mod catalog;
 mod cli;
+mod computer;
 mod controls;
 mod host;
 mod live;
@@ -14,6 +15,7 @@ mod schedule;
 mod storage;
 mod terminal;
 mod vault;
+mod windows_app;
 mod worktree;
 fn main() {
     if std::env::args_os()

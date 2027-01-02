@@ -6,7 +6,9 @@ Relay supports compiled adapters and user-selected prompt files. It has no execu
 
 Copy [regression.relay.json](examples/skills/regression.relay.json). Keep exactly four fields. Use numeric `version` 1, a `name` of 1–60 characters, `mode` of `plan` or `agent`, and a nonempty `prompt` that does not begin with a slash command. Keep the whole JSON file under 16 KiB.
 
-Import it in Skills and review the plain text. Inserting replaces the draft and selects the mode. It cannot send a task, install code or approve tools. Keep your file to reuse it. Treat shared prompts as untrusted instructions.
+Import it in Skills and review the plain text. Inserting replaces the draft and selects the mode. It cannot send a task, install code or approve tools. Save a copy to the device or export JSON. Saved skills are plain text in the webview profile. Never include secrets. Treat shared prompts as untrusted instructions.
+
+The editor also accepts plain text, .txt files and a single SKILL.md with a simple name in front matter. Relay imports only the name and prompt body in Plan mode. Scripts, permissions, tools, metadata and associated files do not load. The curated collection contains original Relay prompts inspired by [OpenAI skills](https://github.com/openai/skills), [Anthropic skills](https://github.com/anthropics/skills), [Vercel agent skills](https://github.com/vercel-labs/agent-skills) and [Superpowers](https://github.com/obra/superpowers). Inspect the source reference in each prompt.
 
 ## Adding an adapter today
 

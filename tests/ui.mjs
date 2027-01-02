@@ -25,6 +25,30 @@ try {
   await page.goto("http://127.0.0.1:4397/");
   await shot("dark");
   await button("Skills").click();
+  await shot("skills");
+  await page.getByText("Fix GitHub Actions", { exact: true }).click();
+  await page.getByText(/openai\/skills/).waitFor();
+  await button("Close").click();
+  await button("Paste text").click();
+  await page.getByLabel("Name", { exact: true }).fill("Test pasted prompt");
+  await page.getByLabel("Instructions").fill("Read this project");
+  await button("Save skill").click();
+  await page.getByText("Test pasted prompt").click();
+  await button("Remove").click();
+  await button("Confirm removal").click();
+  await button("New skill").click();
+  await page.getByLabel("Name", { exact: true }).fill("Test routine");
+  await page.getByLabel("Instructions").fill("Review the entry point");
+  await button("Save skill").click();
+  await button("Back to thread").click();
+  await page.keyboard.press("Control+Shift+P");
+  await page.getByPlaceholder("Find a workflow or skill").fill("Test routine");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Instructions").waitFor();
+  await button("Close").click();
+  await page.getByText("Test routine").click();
+  await button("Remove").click();
+  await button("Confirm removal").click();
   const choose = page.locator(".import-skill input");
   await choose.setInputFiles({
     name: "invalid.json",
@@ -40,6 +64,7 @@ try {
   });
   await page.getByText(/Invalid skill/).waitFor();
   await choose.setInputFiles("examples/skills/regression.relay.json");
+  await page.locator(".library select").selectOption("agent");
   await button("Insert into composer").click();
   assert.match(
     await page.locator(".composer textarea").inputValue(),
@@ -67,7 +92,11 @@ try {
   await page.mouse.move(3, 3);
   await shot("light");
   await button("Automations").click();
+  await shot("automations");
+  await button("New automation").click();
   assert(await button("Schedule").isDisabled());
+  await button("Computer").click();
+  assert(await button("Start desktop").isDisabled());
   await button("Worktrees").click();
   assert(await button("Create worktree").isDisabled());
   await button("MCP").click();
@@ -82,6 +111,7 @@ try {
     /subtotal/,
   );
   await button("Browser").click();
+  await page.getByLabel("Browser engine").selectOption("playwright");
   await button("+ Add step").click();
   await button("Add to composer").click();
   await page.getByRole("alert").waitFor();
@@ -94,7 +124,7 @@ try {
   await button("Add to composer").click();
   assert.match(
     await page.locator(".composer textarea").inputValue(),
-    /calculate/,
+    /playwright.*calculate/,
   );
   await page.locator(".composer textarea").fill("");
   await button("Automations").click();
@@ -123,8 +153,9 @@ try {
   await page.locator(".composer textarea").fill("");
   await button("Models").click();
   await page.getByText("Relay settings").waitFor();
-  await page.locator("input[type=checkbox]").first().uncheck();
-  await page.locator("select").selectOption("Anthropic");
+  await page.getByRole("button", { name: /OpenAI API key/ }).click();
+  await shot("providers");
+  await page.getByRole("button", { name: /Anthropic API key/ }).click();
   assert(await page.locator("input[type=password]").isDisabled());
   await button("Sandbox").click();
   await page.getByText("Sandbox images").waitFor();
@@ -181,6 +212,7 @@ try {
         currentWebview: { label: "tree-demo" },
       },
       async invoke(cmd, p) {
+        if (cmd === "credential") return false;
         if (cmd === "session" && p.id === "demo") return thread;
         if (cmd === "history") return [thread];
         if (cmd === "inspect") return { name: "demo", root: "demo", files: [] };
@@ -189,6 +221,10 @@ try {
           background = p.enabled;
           return;
         }
+        if (cmd === "desktop")
+          return p.action === "stop"
+            ? null
+            : { focused: "Relay Notes", png: "", note: "" };
         if (cmd === "schedules") return structuredClone(jobs);
         if (cmd === "add_schedule" && p.id === "demo") {
           jobs = [{ ...p, id: "job", enabled: true, status: "Scheduled" }];
@@ -208,16 +244,97 @@ try {
   const clickNative = (name) =>
     native.getByRole("button", { name, exact: true }).click();
   await native.getByRole("button", { name: "Code", exact: true }).waitFor();
+  // Exercise bundled WebAssembly and both model assets on every CI run.
+  const wav = Buffer.alloc(32044);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(32000, 40);
+  await clickNative("Voice input");
+  await native
+    .getByLabel("Voice file")
+    .setInputFiles({ name: "silence.wav", mimeType: "audio/wav", buffer: wav });
+  await clickNative("Transcribe");
+  await native.getByText("No speech detected.").waitFor({ timeout: 60000 });
+  await native
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close" })
+    .click();
+  if (process.env.RELAY_VOICE_TEST) {
+    await clickNative("Voice input");
+    await native.getByLabel("Voice file").setInputFiles("output/asr/test.wav");
+    await clickNative("Transcribe");
+    await native
+      .getByRole("status")
+      .filter({ hasText: "Review before inserting" })
+      .waitFor({ timeout: 60000 });
+    await clickNative("Insert transcript");
+    const words = await native.locator(".composer textarea").inputValue();
+    console.log("Synthetic voice", words);
+    assert.match(words, /review.*code.*test/i);
+    await clickNative("Voice input");
+    await native
+      .getByLabel("Voice file")
+      .setInputFiles("output/asr/command.wav");
+    await clickNative("Transcribe");
+    await native
+      .getByRole("button", { name: "Confirm open skills" })
+      .click({ timeout: 60000 });
+    await native.getByText("Inspired by GitHub").waitFor();
+    await clickNative("Back to thread");
+  }
+  await clickNative("Models");
+  await native.getByRole("button", { name: /NVIDIA Nemotron/ }).click();
+  assert.equal(
+    await native.getByLabel("Model ID").inputValue(),
+    "nemotron-3-nano",
+  );
+  await native.getByRole("button", { name: /OpenAI API key/ }).click();
+  assert(!(await native.getByLabel("Local-only mode").isChecked()));
+  assert(await native.locator("input[type=password]").isEnabled());
+  await native.locator("input[type=password]").fill("fixture");
+  assert(await native.getByRole("button", { name: "Use OpenAI" }).isDisabled());
+  await native.getByRole("button", { name: /Anthropic API key/ }).click();
+  assert.equal(await native.locator("input[type=password]").inputValue(), "");
+  await clickNative("Cancel");
   await clickNative("Automations");
-  await native.getByLabel("Repeat").selectOption("900");
+
   const worker = native.getByLabel("Run schedules after closing Relay");
   await worker.check();
   await worker.uncheck();
+  await clickNative("New automation");
+  await native.getByLabel("Repeat").selectOption("900");
   await native.locator("form").getByRole("checkbox").check();
   await clickNative("Schedule");
   await clickNative("Pause");
   await clickNative("Resume");
   await clickNative("Remove");
+  await clickNative("Computer");
+  await clickNative("Windows Calculator");
+  await native.getByLabel("Calculation", { exact: true }).fill("1+2+3");
+  assert(
+    await native
+      .getByRole("button", { name: "Review calculation" })
+      .isDisabled(),
+  );
+  await clickNative("Isolated Linux");
+  await clickNative("Start desktop");
+  await native.getByLabel("Desktop text").fill("Fixture");
+  await clickNative("Type");
+  await native.getByText(/Recorded actions/).click();
+  await native
+    .getByText(/Fixture/)
+    .first()
+    .waitFor();
+  await clickNative("End session");
   await clickNative("Worktrees");
   await native.getByRole("checkbox").check();
   await clickNative("Create worktree");

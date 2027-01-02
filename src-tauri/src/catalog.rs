@@ -39,7 +39,7 @@ const TOOLS: [Tool; 6] = [
     },
     Tool {
         name: "run",
-        description: "Run approved argv. When remote_tools enabled, use remote-mcp or live-browser with a public HTTPS URL instead of a file. MCP stdio: mcp server.cjs list OR mcp server.cjs call NAME JSON_OBJECT. Chromium: browser index.html JSON_ARRAY_OF_STEPS. Each step is [click|wait, CSS] or [fill|expect, CSS, text]. Encode JSON as an argument string.",
+        description: "Run approved argv. When remote_tools enabled, use remote-mcp or live-browser with a public HTTPS URL instead of a file. MCP stdio: mcp server.cjs list OR mcp server.cjs call NAME JSON_OBJECT. Chromium: browser or playwright followed by index.html JSON_ARRAY_OF_STEPS. Each step is [click|wait, CSS] or [fill|expect, CSS, text]. Computer use inside Chromium: [point,x,y] on 1280x720, [type,text], [scroll,pixels], [press,Tab|Enter|Space|Escape|ArrowDown|ArrowUp|Backspace]. For a fresh offline Linux desktop use computer JSON_STEPS with the same point/type/press/scroll actions at 960x600. Notes starts focused, with a calculator and clock beside it. The result includes note text and focused window. Encode every argument as a string.",
         fields: &["args"],
         scope: "sandbox",
     },

@@ -44,6 +44,14 @@ Remote MCP sends discovery and call requests with any saved bearer token for the
 
 A separate worker is opt-in for the signed-in session. It checks a per-user marker and desktop lock before claiming due work in SQLite. Reopening the UI or disabling the worker can leave an existing job finishing in the background. A paused or removed job rejects stale reports. No remote browser or remote MCP jobs are accepted.
 
+## Computer use and voice
+
+The virtual Linux desktop has a private X server in a resource-limited, networkless container without project or host mounts. The desktop image is built locally. Screen frames go to the current window. A replay starts a fresh container, and typed text, note contents and the active window title may reach history and the selected model. Only enter synthetic data. Sessions stop after five idle minutes or fifteen minutes total. Browser and Playwright tests use a separate snapshot that can include project files.
+
+The Windows Calculator adapter is an explicit manual desktop action. It uses a fixed PowerShell script and Microsoft UI Automation to invoke a restricted set of Calculator buttons after native confirmation. No general shell, arbitrary window targeting or global keystroke injection is exposed. The action clears the Calculator display and can affect its history. A cancelled or interrupted operation may leave partial input. Existing Calculator windows, localized versions and desktop policies can affect availability.
+
+Speech runs in a dedicated WebAssembly worker using locally bundled files verified during the build. The CSP allows WebAssembly compilation. No speech recognition endpoint is contacted. Audio is decoded in memory and recordings have a 60 second limit. Dictation inserts a draft. A recognized navigation or mode command requires confirmation. Review any text before sharing it with a provider.
+
 ## Persistence
 
 API credentials use OS storage or environment variables. Keys entered in the UI briefly exist in webview memory. They are not part of the provider prompt. Redaction of user content and tool output is best effort. Windows uses per-user DPAPI for session payloads, titles and paths in relay.sqlite. Other platforms use plaintext. Same-user processes, earlier plaintext backups, database remnants and metadata remain risks. Back up before migration and protect the original Windows profile. Theme and pinned IDs use webview storage. Protect the OS account and disk. Removing a thread does not guarantee forensic erasure or revoke credentials.

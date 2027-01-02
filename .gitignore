@@ -15,3 +15,5 @@ src-tauri/gen/
 
 .playwright-cli/
 output/
+
+/public/speech/

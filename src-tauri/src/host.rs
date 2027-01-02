@@ -489,6 +489,7 @@ pub fn launch() {
             std::fs::create_dir_all(&dir)?;
             let db = storage::init(&dir.join("relay.sqlite"))?;
             schedule::init(&db)?;
+            app.manage(crate::computer::Screens::default());
             app.manage(Host {
                 db: Mutex::new(db),
                 active: Mutex::new(HashMap::new()),
@@ -512,12 +513,17 @@ pub fn launch() {
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                window
+                    .state::<crate::computer::Screens>()
+                    .stop(window.label());
                 if let Ok(active) = running(&window.state::<Host>(), window.label()) {
                     active.token.cancel()
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            crate::windows_app::windows_calculator,
+            crate::computer::desktop,
             crate::remote::mcp_key,
             background_status,
             set_background,
@@ -593,7 +599,7 @@ mod tests {
         .unwrap();
         tick(&h).await.unwrap();
         let jobs = schedule::list(&h.db.lock().unwrap(), &s.id).unwrap();
-        assert_eq!(jobs[0].status, "Passed");
+        assert_eq!(jobs[0].status, "Passed", "{}", jobs[0].result);
         assert!(jobs[0].result.contains("v24."));
     }
     #[tokio::test]
@@ -652,7 +658,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let jobs = schedule::list(&h.db.lock().unwrap(), &s.id).unwrap();
-        assert_eq!(jobs[0].status, "Passed");
+        assert_eq!(jobs[0].status, "Passed", "{}", jobs[0].result);
         assert!(jobs[0].result.contains("v24."));
     }
 }
